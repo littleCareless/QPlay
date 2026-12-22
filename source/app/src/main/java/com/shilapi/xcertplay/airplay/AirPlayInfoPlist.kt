@@ -184,6 +184,11 @@ object AirPlayInfoPlist {
             "heightPhysical" to heightPhysical,
             "features" to (DISPLAY_FEATURE_HIGH_FIDELITY_TOUCH or DISPLAY_FEATURE_KNOBS),
             "primaryInputDevice" to display.primaryInputDevice,
+            // 自动外观声明：不声明 iPhone 可能不理 setNightMode（日夜联动前置条件）。
+            "uiAppearanceMode" to 0,
+            "uiAppearanceSetting" to 0,
+            "mapAppearanceMode" to 0,
+            "mapAppearanceSetting" to 0,
         )
 
         entry["viewAreas"] = listOf(areaDict(display))

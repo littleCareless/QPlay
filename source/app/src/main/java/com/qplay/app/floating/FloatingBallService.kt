@@ -35,7 +35,7 @@ import com.andrerinas.openheadunit.utils.AppPermissions
  *
  * 为什么用前台服务：Android 9+ 后台服务里 addView(TYPE_APPLICATION_OVERLAY) 会被
  * 「应用后台不允许启动窗口」限制；前台服务带常驻通知，属于可见进程，Overlay 才稳。
- * 这也和车载 ROM（Chery/WeCar）的后台管控兼容。
+ * 这也和车载 ROM 的后台管控兼容。
  */
 class FloatingBallService : Service() {
 

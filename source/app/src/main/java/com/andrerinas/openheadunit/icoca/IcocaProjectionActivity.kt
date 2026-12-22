@@ -547,9 +547,6 @@ class IcocaProjectionActivity : AppCompatActivity() {
         //   [resumeRebindRunnable] 的注释，这是「回来画面冻结」的根因）。
         pageResumed = false
         ui.removeCallbacks(resumeRebindRunnable)
-        // ★ 方控放行位跟着页面生命周期走：离开投屏页立即还原，车载桌面的状态栏必须回来。
-        //   （位是 ROM 的全局全屏开关，会隐藏系统状态栏，不能跟着会话走——见 CheryCanKeyBridge。）
-        App.provide(this).cheryCanKeyBridge.notifyProjectionPageVisible(false)
         // ★ 先抓帧，再暂停：pauseCasting() 之后输出面已换成 dummy 面，拷到的未必是用户最后看到
         //   的那帧；也不能挪到 surfaceDestroyed —— 那时 Surface 已经没了，PixelCopy 必然失败。
         //   PixelCopy 不占渲染管线、只在切出时跑一次，对推流帧率与延迟没有影响。
@@ -575,9 +572,6 @@ class IcocaProjectionActivity : AppCompatActivity() {
         super.onResume()
         pageResumed = true
         com.qplay.app.floating.ProjectionRegistry.enter(this)
-        // ★ 方控放行位置位只在本页可见期间：页面本身沉浸全屏，状态栏被位隐藏也看不见；
-        //   离开时（onPause）立即还原，桌面状态栏不受影响。
-        App.provide(this).cheryCanKeyBridge.notifyProjectionPageVisible(true)
         ui.removeCallbacks(resumeRebindRunnable)
         ui.postDelayed(resumeRebindRunnable, RESUME_REBIND_DELAY_MS)
     }
@@ -597,8 +591,6 @@ class IcocaProjectionActivity : AppCompatActivity() {
     override fun onDestroy() {
         com.qplay.app.floating.ProjectionRegistry.leave(this)
         AppLog.i("ICCOA projection: onDestroy ${Integer.toHexString(System.identityHashCode(this))}")
-        // 兑底：极少数路径可能跳过 onPause（进程被杀前），这里再还原一次放行位（幂等）。
-        runCatching { App.provide(this).cheryCanKeyBridge.notifyProjectionPageVisible(false) }
         runCatching { restoreSystemBarColors() }
         // 断掉占位图对缓存位图的引用：位图归 LastFrameCache 所有，会被 recycle()，
         // ImageView 若仍持有就会去画一张已回收的位图。

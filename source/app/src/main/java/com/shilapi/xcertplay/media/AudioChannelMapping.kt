@@ -8,6 +8,7 @@ internal enum class AudioChannelMappingMode {
 internal enum class AudioChannel {
     MEDIA,
     PHONE,
+    RINGTONE,
     ASSISTANT,
     NAVIGATION,
 }
@@ -48,6 +49,7 @@ internal object AudioChannelMapper {
         payloadType: Int,
     ): AudioChannelSelection = when (audioType) {
         "telephony" -> AudioChannelSelection(AudioChannel.PHONE, AudioContentType.SPEECH)
+        "ringtone" -> AudioChannelSelection(AudioChannel.RINGTONE, AudioContentType.SPEECH)
         "speechrecognition" ->
             AudioChannelSelection(AudioChannel.ASSISTANT, AudioContentType.SPEECH)
         "media" -> AudioChannelSelection(AudioChannel.MEDIA, AudioContentType.MUSIC)
@@ -61,11 +63,14 @@ internal object AudioChannelMapper {
         payloadType: Int,
     ): AudioChannelSelection = when (audioType) {
         "telephony" -> AudioChannelSelection(AudioChannel.PHONE, AudioContentType.SPEECH)
+        "ringtone" -> AudioChannelSelection(AudioChannel.RINGTONE, AudioContentType.SPEECH)
         "speechrecognition" ->
             AudioChannelSelection(AudioChannel.ASSISTANT, AudioContentType.SPEECH)
-        "media", "default", "compatibility" ->
+        // HUMAX 总线：media/compatibility 走媒体总线，default/alert 是导航提示走导航总线
+        // （与 kiaplay AUTOMOTIVE_BUS 对齐；此前 default 归 MEDIA 会让提示音落错总线）。
+        "media", "compatibility" ->
             AudioChannelSelection(AudioChannel.MEDIA, AudioContentType.MUSIC)
-        "alert" -> AudioChannelSelection(AudioChannel.NAVIGATION, AudioContentType.SPEECH)
+        "default", "alert" -> AudioChannelSelection(AudioChannel.NAVIGATION, AudioContentType.SPEECH)
         else -> mainHighAudioOrNavigation(payloadType)
     }
 

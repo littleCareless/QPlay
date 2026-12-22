@@ -194,17 +194,13 @@ class CarLifeProjectionActivity : AppCompatActivity() {
         registerReceiver(usbDetachReceiver, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED))
         // 创建 MediaSession：车机系统把方向盘媒体键派给"最近活跃 MediaSession"。
         createMediaSession()
-        // ★ 方控放行位跟着页面生命周期走（同 IcocaProjectionActivity）：本页可见期间置 1，
         //   让微车流 HardKeyServiceImpl 不再自己切歌；离开立即还原（全局位会隐藏状态栏）。
-        runCatching { App.provide(this).cheryCanKeyBridge.notifyProjectionPageVisible(true) }
     }
 
     override fun onPause() {
         super.onPause()
         try { unregisterReceiver(usbDetachReceiver) } catch (_: Exception) {}
         releaseMediaSession()
-        // ★ 方控放行位还原：桌面状态栏必须回来（见 CheryCanKeyBridge）。
-        runCatching { App.provide(this).cheryCanKeyBridge.notifyProjectionPageVisible(false) }
     }
 
     private val surfaceCallback = object : SurfaceHolder.Callback {
@@ -250,7 +246,7 @@ class CarLifeProjectionActivity : AppCompatActivity() {
     }
 
     /**
-     * 方向盘方控的 KeyEvent 通道：车机（Chery wecarflow）把方控媒体键注入前台窗口的
+     * 方向盘方控的 KeyEvent 通道：部分车机把方控媒体键注入前台窗口的
      * input 管道（dmesg 实证：adb input keyevent 注入的键落在 dispatchKeyEvent，
      * MediaSession 路由收不到）。CarLink 投屏页靠同构的 dispatchKeyEvent 收键，
      * CarLife+ 投屏页此前没重写它，方控按键到不了手机端。
@@ -322,8 +318,6 @@ class CarLifeProjectionActivity : AppCompatActivity() {
     override fun onDestroy() {
         com.qplay.app.floating.ProjectionRegistry.leave(this)
         releaseMediaSession()
-        // 兑底：少数路径可能跳过 onPause（进程被杀前），这里再还原一次放行位（幂等）。
-        runCatching { App.provide(this).cheryCanKeyBridge.notifyProjectionPageVisible(false) }
         // 摘掉视频尺寸回调，避免静态单例持有已销毁的 Activity。
         if (CarLifeManager.onVideoSizeUi === onVideoSize) {
             CarLifeManager.onVideoSizeUi = null

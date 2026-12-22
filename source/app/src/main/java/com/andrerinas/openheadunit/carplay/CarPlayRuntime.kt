@@ -6,6 +6,8 @@ import android.os.Looper
 import android.util.Base64
 import android.util.Log
 import android.view.Surface
+import com.andrerinas.openheadunit.humax.HumaxPlatform
+import com.andrerinas.openheadunit.humax.HumaxWheelKeys
 import com.andrerinas.openheadunit.utils.CarPlayMfi
 import com.shilapi.xcertplay.airplay.AirPlayConfig
 import com.shilapi.xcertplay.airplay.AirPlayContact
@@ -72,6 +74,10 @@ object CarPlayRuntime {
 
     private var controller: CarPlayController? = null
     private var sink: AndroidMediaSink? = null
+
+    /** 最近一次日夜判定；会话建立时补发（AirPlaySession 也有 pending 兜底，双保险）。 */
+    @Volatile
+    private var lastNightMode: Boolean? = null
     private var lastSurface: Surface? = null
 
     /** 当前挂在解码器上的 Surface（用户退到首页时置 null，但会话不断）。 */
@@ -215,10 +221,20 @@ object CarPlayRuntime {
             }
         }
 
+        // M4：HUMAX 平台走 automotive 总线映射 + 音频焦点协调 + 导航提示焦点；
+        // 非 HUMAX 保持原行为（advanced 映射关、无焦点申请）。
+        val humax = HumaxPlatform.detected()
         val mediaSink = AndroidMediaSink(
             surface = surface,
             videoWidth = width.coerceAtLeast(640),
             videoHeight = height.coerceAtLeast(480),
+            advancedAudioChannelMapping = humax,
+            context = app,
+            audioFocusEnabled = humax,
+            audioFocusAutoYield = true,
+            navigationPromptAudioFocus = humax,
+            humaxAudioProfile = humax,
+            onAudioFocusChanged = { change -> HumaxWheelKeys.focusChanged(change) },
             // 麦克风先不开：Siri/通话要额外的录音权限与 AudioRecord 路由，
             // 第一版先把「画面 + 触摸」跑通（2026-12-03）。
             onScreenStreamActiveChanged = { type, active ->
@@ -238,6 +254,11 @@ object CarPlayRuntime {
             override fun onSessionActive(session: AirPlaySession) {
                 activeSession = session
                 everConnected = true
+                // 日夜补发：投影页轮询可能在会话建立前就判定过，pending 机制外再补一次。
+                lastNightMode?.let { night ->
+                    runCatching { session.setNightMode(night) }
+                    Log.i(TAG, "日夜补发 night=$night")
+                }
                 Log.i(TAG, "AirPlay 会话建立 controller=${session.controllerId}")
                 main.post {
                     _state.value = _state.value.copy(connected = true, failed = false, status = "已连接，正在出画面…")
@@ -378,6 +399,7 @@ object CarPlayRuntime {
             )
             controller = ctl
             ctl.start()
+            HumaxWheelKeys.start(app)
             _state.value = State(running = true, status = "正在启动…")
             Log.i(TAG, "CarPlayController started (mfi=${mfi.detail})")
             true
@@ -445,9 +467,75 @@ object CarPlayRuntime {
         runCatching { controller?.sendTouch(listOf(contact)) }
     }
 
+    // ------------------------------------------------------------------ M4 方控/日夜/SVM 执行端
+
+    /**
+     * 方控媒体键：直达会话 HID（绕过 CommManager——它只有 CarLife/ICCOA 出口，
+     * CarPlay 下必丢）。在单线程 executor 串行执行，receiver 只投递不等待。
+     */
+    fun sendMediaKey(command: com.shilapi.xcertplay.media.MediaCommand): Boolean {
+        val session = activeSession ?: return false
+        if (!_state.value.connected) return false
+        return try {
+            keyExecutor.execute {
+                if (activeSession === session) {
+                    val sent = runCatching { session.sendMedia(command.hidIndex) }
+                        .getOrDefault(false)
+                    Log.i(TAG, "方控媒体键 $command sent=$sent")
+                }
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun requestSiri(): Boolean = controller?.requestSiri() ?: false
+
+    fun answerCall(): Boolean = controller?.answerCall() ?: false
+
+    fun endCall(): Boolean = controller?.endCall() ?: false
+
+    /** 日夜下发：记住最近值供会话建立补发；写成功不证明 iPhone 已切换外观。 */
+    fun setNightMode(night: Boolean): Boolean {
+        lastNightMode = night
+        val sent = controller?.setNightMode(night) ?: false
+        Log.i(TAG, "日夜下发 night=$night commandWritten=$sent")
+        return sent
+    }
+
+    /**
+     * SVM/360 退出恢复：用已存 Surface 主动重挂解码器 + 请求关键帧。
+     * 不依赖 surfaceCreated 回调——被覆盖后 Surface 可能没销毁但解码器输出已失效。
+     */
+    fun rebindSurface(): Boolean {
+        val currentSink = sink ?: return false
+        val surface = attachedSurface ?: lastSurface ?: return false
+        if (!surface.isValid) {
+            Log.w(TAG, "rebindSurface: surface invalid")
+            return false
+        }
+        return runCatching {
+            currentSink.setSurface(STREAM_TYPE_MAIN_SCREEN, surface)
+            currentSink.refreshPicture(STREAM_TYPE_MAIN_SCREEN)
+            attachedSurface = surface
+            Log.i(TAG, "rebindSurface: 已重挂并请求关键帧")
+            true
+        }.getOrElse {
+            Log.w(TAG, "rebindSurface 失败: ${it.message}")
+            false
+        }
+    }
+
+    /** 方控动作串行执行器（事件通道同步写不能堵 receiver 主线程）。 */
+    private val keyExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "carplay-wheel-keys").apply { isDaemon = true }
+    }
+
     fun stop() {
         // 关键：先让排队的自动重试线程失效，否则 stop 之后 5 秒会话又会被拉起来。
         retryGeneration++
+        HumaxWheelKeys.stop()
         retryCount = 0
         attachedSurface = null
         // 故意不清 lastContext：那是 applicationContext，进程级生命周期，留着没有泄漏风险；

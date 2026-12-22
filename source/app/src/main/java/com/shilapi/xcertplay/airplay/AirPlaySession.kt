@@ -46,6 +46,9 @@ interface AirPlayMediaHandler {
     fun onFeedback(session: AirPlaySession): Map<String, Any?>? = null
     fun onTeardown(session: AirPlaySession, type: Int) {}
     fun onSessionClosed(session: AirPlaySession) {}
+
+    /** duckAudio (true) and unduckAudio (false): the iPhone marks a navigation prompt. */
+    fun onAudioDuck(session: AirPlaySession, ducked: Boolean) {}
     fun setIapTunnelHandler(handler: ((BlockingDuplexByteStream) -> Boolean)?) {}
     fun onSetupResponseSent(session: AirPlaySession) {}
 }
@@ -559,6 +562,10 @@ class AirPlaySession(
         val params = asMap(body["params"]) ?: emptyMap()
         debugLog("airplay command type=$type keys=${params.keys.sorted()}")
         if (type == "requestUI") listener.onHostUiRequested(this)
+        when (type) {
+            "duckAudio" -> media.onAudioDuck(this, true)
+            "unduckAudio" -> media.onAudioDuck(this, false)
+        }
         listener.onCommand(this, type, params)
         return RtspMessage.Response(status = 200)
     }

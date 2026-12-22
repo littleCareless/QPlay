@@ -31,6 +31,9 @@ interface MediaSink {
     fun onAudioStarted(type: Int, format: AudioFormat, firstSample: Int) {}
     fun onAudioRtp(type: Int, format: AudioFormat, rtp: ByteArray, sample: Int) {}
     fun onAudioStopped(type: Int) {}
+
+    /** duckAudio (true) / unduckAudio (false)：iPhone 标记导航提示的起止。 */
+    fun onAudioDuck(ducked: Boolean) {}
     fun onMicrophoneStarted(type: Int, config: MicrophoneConfig) {}
     fun onMicrophoneStopped(type: Int) {}
     fun onIapMessage(bytes: ByteArray) {}
@@ -69,6 +72,10 @@ class CarPlayMediaEngine(
     private data class PendingMicrophone(val session: AirPlaySession, val start: MicrophoneStart)
 
     private val streams = ConcurrentHashMap<StreamKey, Closeable>()
+
+    /** 正在 duck（导航提示中）的会话；断开时补发 unduck 释放提示焦点。 */
+    @Volatile
+    private var duckingSession: AirPlaySession? = null
     private val audioMeta = ConcurrentHashMap<Int, AudioMeta>()
     // The sink owns one microphone per stream type. Serialize delayed starts with replacement/teardown.
     private val microphoneLock = Any()
@@ -347,7 +354,18 @@ class CarPlayMediaEngine(
         if (isScreenStreamType(type)) sink.onScreenStreamActive(type, false)
     }
 
+    override fun onAudioDuck(session: AirPlaySession, ducked: Boolean) {
+        if (ducked) duckingSession = session
+        else if (duckingSession === session) duckingSession = null
+        sink.onAudioDuck(ducked)
+    }
+
     override fun onSessionClosed(session: AirPlaySession) {
+        // A phone that disconnects during a prompt never sends unduckAudio.
+        if (duckingSession === session) {
+            duckingSession = null
+            sink.onAudioDuck(false)
+        }
         clearPendingIapTunnel(session)
         synchronized(microphoneLock) {
             pendingMicrophone.filterValues { it.session === session }.keys.toList().forEach(::stopMicrophone)

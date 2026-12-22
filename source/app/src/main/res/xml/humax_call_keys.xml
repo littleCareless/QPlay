@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<global_keys version="1">
+    <key keyCode="KEYCODE_CALL" priority="100" detectLongPress="true" repeatKeyDown="false" skipDefaultAction="false" stopPropagationSince="false" />
+    <key keyCode="KEYCODE_ENDCALL" priority="100" detectLongPress="true" repeatKeyDown="false" skipDefaultAction="false" stopPropagationSince="false" />
+</global_keys>

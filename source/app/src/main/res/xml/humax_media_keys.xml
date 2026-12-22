@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<global_keys version="1">
+    <key keyCode="KEYCODE_MEDIA_STEP_FORWARD" priority="100" detectLongPress="true" repeatKeyDown="false" skipDefaultAction="false" stopPropagationSince="false" />
+    <key keyCode="KEYCODE_MEDIA_STEP_BACKWARD" priority="100" detectLongPress="true" repeatKeyDown="false" skipDefaultAction="false" stopPropagationSince="false" />
+    <key keyCode="KEYCODE_CHANNEL_UP" priority="100" detectLongPress="true" repeatKeyDown="false" skipDefaultAction="false" stopPropagationSince="false" />
+    <key keyCode="KEYCODE_CHANNEL_DOWN" priority="100" detectLongPress="true" repeatKeyDown="false" skipDefaultAction="false" stopPropagationSince="false" />
+</global_keys>

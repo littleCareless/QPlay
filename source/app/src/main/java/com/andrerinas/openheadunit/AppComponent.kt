@@ -3,7 +3,6 @@ package com.andrerinas.openheadunit
 import android.app.NotificationManager
 import android.content.Context
 import android.net.wifi.WifiManager
-import com.andrerinas.openheadunit.connection.CheryCanKeyBridge
 import com.andrerinas.openheadunit.connection.CommManager
 import com.andrerinas.openheadunit.connection.IcocaBridge
 import com.andrerinas.openheadunit.connection.SteeringWheelKeyForwarder
@@ -38,13 +37,6 @@ class AppComponent(private val app: App) {
      * 调 refresh() 即时生效。
      */
     val steeringWheelKeyForwarder = SteeringWheelKeyForwarder(app, icocaBridge, commManager, settings)
-
-    /**
-     * iCAR03 方控（真通道）：WeCar ROM 的方控按键走奇瑞 CAN 服务，不经 Android 媒体键体系。
-     * 绑定 `com.chery.virtualcarservice` 订阅属性 551，再转发给手机。与上面那条 MediaSession
-     * 通道并存：本机实测 MediaSession 收不到按键，它只作其它 ROM 的兜底。
-     */
-    val cheryCanKeyBridge = CheryCanKeyBridge(app, icocaBridge, commManager, settings)
 
     val suExecutor = SUExecutor()
 }

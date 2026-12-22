@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay.media
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat as AndroidAudioFormat
 import android.media.AudioManager
@@ -45,7 +46,34 @@ class AndroidMediaSink(
     private val encodedVideo: EncodedVideoSink? = null,
     private val frameDecoderFactory: ((ByteArray) -> VideoFrameDecoder?)? = null,
     private val remoteAudio: RemoteAudioRoute? = null,
+    // M4 音频焦点（HUMAX 时由 CarPlayRuntime 打开）：协调器随 sink 生灭，
+    // close() 必须 abandon，否则切回原车后焦点残留、原厂声音被压。
+    context: Context? = null,
+    private val audioFocusEnabled: Boolean = false,
+    private val audioFocusAutoYield: Boolean = true,
+    navigationPromptAudioFocus: Boolean = false,
+    humaxAudioProfile: Boolean = false,
+    onAudioFocusChanged: (Int) -> Unit = {},
 ) : MediaSink, MediaOutputControl {
+    private val audioFocusCoordinator = AudioFocusCoordinator(
+        context?.applicationContext,
+        audioFocusEnabled,
+        humaxAudioProfile,
+        audioFocusAutoYield,
+        onAudioDiagnostic,
+        onAudioFocusChanged,
+    )
+    private val navigationPromptFocus = NavigationPromptFocus(
+        context?.applicationContext,
+        promptFocusEnabled = navigationPromptAudioFocus,
+        audioFocusEnabled = audioFocusEnabled,
+        attributes = { navigationRouteAttributes() },
+        report = onAudioDiagnostic,
+    )
+
+    override fun onAudioDuck(ducked: Boolean) {
+        if (ducked) navigationPromptFocus.onDuck() else navigationPromptFocus.onUnduck()
+    }
     @Volatile private var localMediaAllowed = false
     @Volatile private var localMediaRequested: (() -> Unit)? = null
     private val localMediaDemandPending = AtomicBoolean(false)
@@ -146,6 +174,14 @@ class AndroidMediaSink(
 
     fun clearSurface(type: Int, surface: Surface) {
         if (surfaces.remove(type, surface)) videoDecoders[type]?.setSurface(null)
+    }
+
+    /**
+     * SVM/360 退出后请求一帧：静止画面 iPhone 不发帧，不主动要关键帧会黑屏。
+     * 复用既有 requestVideoRecovery 链（forceKeyFrame 命令，单飞去重）。
+     */
+    fun refreshPicture(type: Int) {
+        requestVideoRecovery(type)
     }
 
     fun setScreenStreamActiveChangedListener(listener: ((Int, Boolean) -> Unit)?) {
@@ -267,6 +303,8 @@ class AndroidMediaSink(
             microphoneUplinks.clear(); microphoneConfigs.clear(); microphoneCounters.clear()
         }
         microphoneExecutor.shutdownNow()
+        audioFocusCoordinator.close()
+        navigationPromptFocus.close()
         remoteAudio?.close()
         localMediaRequested = null
         localMediaAllowed = false
@@ -324,6 +362,10 @@ class AndroidMediaSink(
                 val listener = localMediaRequested
                 if (isMusic && listener != null && localMediaDemandPending.compareAndSet(false, true)) listener()
             },
+            onTrackCreated = { track, channel, attributes ->
+                audioFocusCoordinator.acquire(track, channel, attributes)
+            },
+            onTrackReleased = { track -> audioFocusCoordinator.release(track) },
             remoteOutput = { data, offset, length ->
                 val forwarded = remoteAudio?.output(type, format, data, offset, length) == true
                 if (isMusic) {
@@ -677,6 +719,8 @@ private class AudioRenderer(
     private val remoteOutput: (ByteArray, Int, Int) -> Boolean = { _, _, _ -> false },
     private val localAllowed: () -> Boolean = { true },
     private val localRequested: () -> Unit = {},
+    private val onTrackCreated: (AudioTrack, AudioChannel, AudioAttributes) -> Unit = { _, _, _ -> },
+    private val onTrackReleased: (AudioTrack) -> Unit = {},
 ) : Closeable {
     private data class AudioPacket(val rtp: ByteArray, val sample: Int)
 
@@ -869,6 +913,8 @@ private class AudioRenderer(
         bytesPerSecond = format.sampleRate * frameBytes
         val built = createTrackCompat(encoding, channelMask, plan.trackBufferBytes)
         track = built
+        // 焦点协调器登记（导航通道在协调器内跳过）；track 关闭时在 release() 注销。
+        onTrackCreated(built, audioSelection().channel, routeAttributes)
         val capacityBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             built.bufferSizeInFrames * frameBytes
         } else {
@@ -906,7 +952,7 @@ private class AudioRenderer(
         return LegacyAudioFallback.build(
             createLegacy = {
                 AudioTrack.Builder()
-                    .setAudioAttributes(audioAttributes())
+                    .setAudioAttributes(routeAttributes)
                     .setAudioFormat(
                         AndroidAudioFormat.Builder()
                             .setEncoding(encoding)
@@ -943,17 +989,29 @@ private class AudioRenderer(
         return byteArrayOf((value ushr 8).toByte(), value.toByte())
     }
 
+    /** 本流的路由 attributes 只算一次（track 创建与焦点申请共用同一份）。 */
+    private val routeAttributes: AudioAttributes by lazy { audioAttributes() }
+
+    private fun audioSelection(): AudioChannelSelection {
+        val mode = if (advancedAudioChannelMapping) {
+            AudioChannelMappingMode.AUTOMOTIVE_BUS
+        } else {
+            AudioChannelMappingMode.MOBILE_COMPATIBLE
+        }
+        return AudioChannelMapper.map(
+            audioType = format.audioType,
+            payloadType = format.payloadType,
+            mode = mode,
+        )
+    }
+
     private fun audioAttributes(): AudioAttributes {
         val mode = if (advancedAudioChannelMapping) {
             AudioChannelMappingMode.AUTOMOTIVE_BUS
         } else {
             AudioChannelMappingMode.MOBILE_COMPATIBLE
         }
-        val selection = AudioChannelMapper.map(
-            audioType = format.audioType,
-            payloadType = format.payloadType,
-            mode = mode,
-        )
+        val selection = audioSelection()
         val usage = usageFor(selection.channel)
         val contentType = contentTypeFor(selection.contentType)
         return AudioAttributes.Builder()
@@ -973,7 +1031,11 @@ private class AudioRenderer(
     private fun usageFor(channel: AudioChannel): Int = when (channel) {
         AudioChannel.MEDIA -> AudioAttributes.USAGE_MEDIA
         AudioChannel.PHONE -> AudioAttributes.USAGE_VOICE_COMMUNICATION
-        AudioChannel.ASSISTANT -> AudioAttributes.USAGE_ASSISTANT
+        AudioChannel.RINGTONE -> AudioAttributes.USAGE_NOTIFICATION_RINGTONE
+        // USAGE_ASSISTANT 是 API 26 常量，老系统退媒体 usage。
+        AudioChannel.ASSISTANT ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) AudioAttributes.USAGE_ASSISTANT
+            else AudioAttributes.USAGE_MEDIA
         AudioChannel.NAVIGATION -> AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
     }
 
@@ -1295,6 +1357,7 @@ private class AudioRenderer(
         val track = track
         this.track = null
         if (track != null) {
+            onTrackReleased(track)
             try {
                 track.pause()
             } catch (_: Exception) {

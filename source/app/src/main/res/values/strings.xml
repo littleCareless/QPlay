@@ -434,6 +434,7 @@
 
     <!-- iCAR03 fork: steering wheel media keys / cast fps / cast hevc -->
     <string name="steering_wheel_keys">Steering wheel keys</string>
+    <string name="humax_controls">HUMAX wheel controls (Kia K5)</string>
     <string name="steering_wheel_keys_description">Take over the steering wheel media keys while casting and forward them to the phone (MediaSession). Turn off if another head-unit app should react instead. Default on.</string>
     <string name="cast_fps">Cast frame rate</string>
     <string name="cast_fps_description">ICCOA cast frame rate. Restart the app to take effect.</string>
@@ -1210,14 +1211,8 @@
     <string name="carlink_band_saved">Head-unit hotspot band set to %1$s; applies on next connection</string>
     <string name="steering_wheel_page_title">Steering wheel keys and mapping</string>
     <string name="steering_wheel_page_desc">Forwarding toggle, CAN key codes and key mapping, all on one page.</string>
-    <string name="can_key_section">CAN wheel key codes (Chery head units only)</string>
-    <string name="can_sniff_none">Last sniff: no wheel key received since launch</string>
-    <string name="can_sniff_value">Last sniffed CAN key code: %1$d</string>
-    <string name="can_sniff_hint">Once projection is connected, press a wheel key and its raw code shows above; type it into the matching function (applies immediately).</string>
-    <string name="can_key_saved">Saved, applies immediately</string>
-    <string name="can_key_invalid">Enter a whole number 0–65535 (0 = do not handle)</string>
     <string name="keymap_android_section">Android key mapping (generic)</string>
-    <string name="keymap_android_section_hint">This is a different path from the CAN codes above: CAN uses the Chery head-unit bus, this uses Android key codes. On a Chery head unit the three CAN codes above are enough; the not-set rows below are normal and do not affect wheel keys. Non-Chery head units receive no CAN keys, so assign here by tapping a function and pressing the wheel key.</string>
+    <string name="keymap_android_section_hint">Android key-code mapping: tap a function, then press the wheel key to assign it.</string>
     <string name="hicar_nav_stream">Navigation audio channel</string>
     <string name="hicar_media_stream">Music audio channel</string>
     <!-- HiCar inline config on the home tab (0.7.1): BT address + hotspot name/password -->

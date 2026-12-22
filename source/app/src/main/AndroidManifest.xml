@@ -95,12 +95,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
-    <!-- iCAR03 方控：让微车流不再拦截方向盘媒体键的全局�?setting_global_fullscreen_tencentiot�?         该位�?ROM 的「腾�?IoT 全屏」开关，副作用是隐藏系统状态栏（实�?bit=1 �?StatusBar
-         窗口直接不可见），因此只�?*投屏页可见期�?*置位、离开即还原（CheryCanKeyBridge），
-         绝不能跟着会话走。签名级权限，普通安装需一次�?adb 授权�?         adb shell pm grant com.qplay.app android.permission.WRITE_SECURE_SETTINGS
-         未授权时只降级为"车机与手机各切一�?，不影响 CAN 按键转发本身�?-->
-    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
@@ -365,6 +360,49 @@
                 <action android:name="com.tencent.qqmusiccar.action.MEDIA_BUTTON_INNER_ONKEY" />
                 <action android:name="cn.kuwo.kwmusicauto.action.MEDIA_BUTTON" />
             </intent-filter>
+        </receiver>
+
+        <!-- HUMAX（K5 凯酷）方向盘按键：固件 CarMainService 扫描 GLOBAL_BUTTON receiver、
+             读 GLOBAL_KEYS XML 元数据建表后定向投递。三个 receiver 分管语音/媒体/通话，
+             恒 enabled/可发现（固件缓存元数据，不跟踪会话期组件开关），启停在 App 内把关；
+             INJECT_EVENTS 限制只有持该权限的发送方（固件）能投递，防其他 App 伪造。 -->
+        <receiver
+            android:name=".humax.HumaxVoiceKeyReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INJECT_EVENTS">
+            <intent-filter>
+                <action android:name="android.intent.action.GLOBAL_BUTTON" />
+            </intent-filter>
+            <meta-data
+                android:name="com.humaxdigital.metadata.GLOBAL_KEYS"
+                android:resource="@xml/humax_voice_keys" />
+        </receiver>
+
+        <receiver
+            android:name=".humax.HumaxMediaKeyReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INJECT_EVENTS">
+            <intent-filter>
+                <action android:name="android.intent.action.GLOBAL_BUTTON" />
+            </intent-filter>
+            <meta-data
+                android:name="com.humaxdigital.metadata.GLOBAL_KEYS"
+                android:resource="@xml/humax_media_keys" />
+        </receiver>
+
+        <receiver
+            android:name=".humax.HumaxCallKeyReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INJECT_EVENTS">
+            <intent-filter>
+                <action android:name="android.intent.action.GLOBAL_BUTTON" />
+            </intent-filter>
+            <meta-data
+                android:name="com.humaxdigital.metadata.GLOBAL_KEYS"
+                android:resource="@xml/humax_call_keys" />
         </receiver>
 
         <receiver

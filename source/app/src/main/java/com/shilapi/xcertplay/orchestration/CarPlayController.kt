@@ -201,6 +201,31 @@ class CarPlayController(
     override fun seekTo(positionMs: Long, connectionGeneration: Long?, trackRevision: Long?) = mediaState.seekTo(positionMs, connectionGeneration, trackRevision)
     fun setNightMode(night: Boolean): Boolean = activeSession?.setNightMode(night) ?: false
 
+    /**
+     * 方控执行端（M4）：Siri/接听/挂断走事件通道同步写，统一投递到 touchExecutor
+     * 串行执行，receiver 主线程只投递不等待。返回是否已投递（会话活跃）。
+     */
+    fun requestSiri(): Boolean = enqueueSessionAction { it.invokeSiri() }
+
+    /** HOOK_SWITCH=1：摘机（响铃接听）。 */
+    fun answerCall(): Boolean = enqueueSessionAction { it.sendTelephony(TELEPHONY_HOOK_SWITCH) }
+
+    /** DROP=3：挂断/拒接。 */
+    fun endCall(): Boolean = enqueueSessionAction { it.sendTelephony(TELEPHONY_DROP) }
+
+    private fun enqueueSessionAction(action: (AirPlaySession) -> Unit): Boolean {
+        if (closed) return false
+        val session = activeSession ?: return false
+        return try {
+            touchExecutor.execute {
+                if (!closed && activeSession === session) runCatching { action(session) }
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private val touchExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val tunnelExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -221,6 +246,17 @@ class CarPlayController(
     @Volatile private var phase = Phase.IDLE
     @Volatile private var ch341Host: Ch341UsbHost? = null
     @Volatile private var mfiSession: MfiSession? = null
+
+    /** Incremented on every startMfi(); stale AUTO/local completions must not install. */
+    private val mfiGeneration = AtomicInteger(0)
+
+    /**
+     * While AUTO detection waits for CH341 USB permission, the permission broadcast is
+     * routed to this latch instead of opening the device directly. Null outside that
+     * wait, so a late grant after AUTO already fell back is ignored.
+     */
+    @Volatile private var autoCh341PermissionLatch: CountDownLatch? = null
+    @Volatile private var autoCh341PermissionDenied = false
     @Volatile private var mux: Iap2UsbMuxHost? = null
     @Volatile private var csm: Iap2Session? = null
     @Volatile private var activeSession: AirPlaySession? = null
@@ -283,6 +319,7 @@ class CarPlayController(
             if (activeSession === session) {
                 activeSession = null
                 mediaState.disconnected()
+                com.shilapi.xcertplay.media.HumaxCalls.end()
                 HumaxNavigationOutputs.endNow()
             }
             debugLog("AirPlay session ended peer=${session.host}")
@@ -496,32 +533,37 @@ class CarPlayController(
 
     // Route guidance goes to the Humax cluster output; it filters to 0x5201/0x5202 itself.
     private fun onControlFrame(source: Iap2Session, frame: Iap2Frame) {
+        // 通话状态供方控接听/挂断三态判定，与仪表输出并行喂帧、互不阻塞。
+        if (frame.messageId == com.shilapi.xcertplay.media.HumaxCallState.CALL_STATE_UPDATE) {
+            com.shilapi.xcertplay.media.HumaxCalls.onFrame(frame)
+        }
         if (frame.messageId == Iap2NowPlayingCodec.UPDATE) mediaState.receive(source, frame)
         else HumaxNavigationOutputs.onFrame(frame)
     }
 
     private fun startMfi() {
         availabilityPollGeneration.incrementAndGet()
+        val generation = mfiGeneration.incrementAndGet()
         phase = Phase.MFI
         onStatus(CarPlayStatus.DiscoveringMfi)
         val offlineDirectory = java.io.File(appContext.noBackupFilesDir, LocalMfiAuthenticationClient.DIRECTORY)
-        if (offlineDirectory.exists()) {
-            openLocalMfi(offlineDirectory)
-            return
-        }
+        // K5 adaptation: the offline-mfi directory no longer preempts hardware. Its mere
+        // presence used to force the software identity regardless of mfiTarget; now the
+        // configured target decides, and AUTO only reaches the local identity after the
+        // hardware chain (cached -> onboard I2C -> CH341) comes up empty.
         when (config.mfiTarget) {
+            MfiTarget.AUTO -> {
+                debugLog(
+                    "mfi discovery backend=AUTO budgetMs=${config.mfiAutoBudgetMillis} " +
+                        "localFallback=${config.mfiAllowLocalFallback} " +
+                        "ch341Devices=${config.ch341Devices} i2cPath=${config.linuxI2cPath}",
+                )
+                startMfiAuto(offlineDirectory, generation)
+            }
             MfiTarget.LOCAL -> openLocalMfi(offlineDirectory)
             MfiTarget.USB_CH341 -> {
                 debugLog("mfi discovery backend=CH341 devices=${config.ch341Devices}")
-                val host = ch341Host ?: Ch341UsbHost(
-                    appContext,
-                    usbManager,
-                    Ch341DeviceMatcher(config.ch341Devices),
-                ).also {
-                    ch341Host = it
-                    ch341PermissionCloseable = it.registerPermissionReceiver(::onCh341Permission)
-                }
-                checkCh341Mfi(host)
+                checkCh341Mfi(ensureCh341Host())
             }
             MfiTarget.I2C -> {
                 debugLog("mfi discovery backend=Linux I2C path=${config.linuxI2cPath}")
@@ -534,19 +576,387 @@ class CarPlayController(
         }
     }
 
-    private fun openLocalMfi(directory: java.io.File) {
-        debugLog("mfi discovery backend=LocalOffline remoteFallback=disabled")
+    private fun ensureCh341Host(): Ch341UsbHost =
+        ch341Host ?: Ch341UsbHost(
+            appContext,
+            usbManager,
+            Ch341DeviceMatcher(config.ch341Devices),
+        ).also {
+            ch341Host = it
+            ch341PermissionCloseable = it.registerPermissionReceiver(::onCh341Permission)
+        }
+
+    /**
+     * Installs a ready MFi session if this MFi round is still current; otherwise closes
+     * [session] and returns false. [cacheValue] is the AUTO backend cache entry for
+     * hardware sessions, or null to clear the cache (software fallback / explicit modes
+     * pass their own handling via [updateCache]).
+     */
+    private fun installMfiSession(
+        session: MfiSession,
+        generation: Int,
+        backendLabel: String,
+        cacheValue: String?,
+        updateCache: Boolean,
+    ): Boolean {
+        if (closed || phase != Phase.MFI || generation != mfiGeneration.get()) {
+            debugLog("mfi $backendLabel ready but round is stale; closing session")
+            try {
+                session.close()
+            } catch (_: Exception) {
+                // Best effort.
+            }
+            return false
+        }
+        mfiSession = session
+        if (updateCache) writeMfiBackendCache(cacheValue)
+        debugLog("mfi ready backend=$backendLabel")
+        onStatus(CarPlayStatus.MfiReady)
+        startPhone()
+        return true
+    }
+
+    // ---- MFi AUTO detection (K5: hardware first, software identity as fallback) ----
+
+    private fun startMfiAuto(offlineDirectory: java.io.File, generation: Int) {
         executor.execute {
             try {
-                val signatures = AtomicInteger(0)
-                val client = LocalMfiAuthenticationClient.load(directory) { size ->
-                    debugLog("mfi local signature count=${signatures.incrementAndGet()} digestBytes=$size")
+                runMfiAuto(offlineDirectory, generation)
+            } catch (error: Throwable) {
+                if (!closed && phase == Phase.MFI && generation == mfiGeneration.get()) {
+                    fail(error)
                 }
-                if (closed || phase != Phase.MFI) return@execute
-                mfiSession = MfiSession(client, null)
-                debugLog("mfi local offline ready protocolMajor=${client.protocolMajor()} certificateBytes=${client.readCertificate().size}")
-                onStatus(CarPlayStatus.MfiReady)
-                startPhone()
+            }
+        }
+    }
+
+    /**
+     * Sequential AUTO chain on the executor thread, bounded by
+     * [CarPlayRuntimeConfig.mfiAutoBudgetMillis] for the hardware phases:
+     * cached backend -> onboard `/dev/i2c-*` enumeration (short per-bus probe) ->
+     * CH341 (only when a configured device is present; permission wait is bounded) ->
+     * local offline identity fallback, or failure in hardware-only mode.
+     * Every hardware step logs its outcome and never fails the round by itself.
+     */
+    private fun runMfiAuto(offlineDirectory: java.io.File, generation: Int) {
+        val startedNanos = System.nanoTime()
+        val deadlineNanos = startedNanos + config.mfiAutoBudgetMillis * 1_000_000L
+        fun remainingMillis(): Long =
+            ((deadlineNanos - System.nanoTime()) / 1_000_000L).coerceAtLeast(0L)
+        fun stale(): Boolean = closed || phase != Phase.MFI || generation != mfiGeneration.get()
+
+        val triedI2cPaths = mutableSetOf<String>()
+        var triedCh341 = false
+
+        // 1) Cached hardware backend from the last successful start.
+        val cached = readMfiBackendCache()
+        if (cached != null) {
+            debugLog("mfi auto cached backend=$cached")
+            val hit = when {
+                cached.startsWith("i2c|") -> {
+                    val path = cached.split("|").getOrNull(1)
+                    if (path == null) {
+                        null
+                    } else {
+                        triedI2cPaths += path
+                        tryLinuxI2cMfi(path, MFI_AUTO_CACHED_PROBE_MILLIS)
+                    }
+                }
+                cached.startsWith("ch341|") -> {
+                    triedCh341 = true
+                    tryCh341MfiAuto(minOf(MFI_AUTO_CACHED_CH341_MILLIS, remainingMillis()))
+                }
+                else -> null
+            }
+            if (hit != null) {
+                installMfiSession(hit.session, generation, hit.label, hit.cacheValue, updateCache = true)
+                return
+            }
+            debugLog("mfi auto cached backend no longer works; clearing cache and probing fully")
+            writeMfiBackendCache(null)
+            if (stale()) return
+        }
+
+        // 2) Onboard I2C enumeration. Reserve time for CH341 + local fallback.
+        if (remainingMillis() > MFI_AUTO_RESERVE_MILLIS) {
+            if (!LinuxI2cTransport.isNativeBridgeAvailable()) {
+                debugLog(
+                    "mfi auto onboard I2C skipped: native bridge unavailable " +
+                        "(${LinuxI2cTransport.nativeBridgeLoadError()})",
+                )
+            } else {
+                val paths = enumerateLinuxI2cPaths().filter { it !in triedI2cPaths }
+                val i2cBudgetMillis = minOf(
+                    MFI_AUTO_I2C_PHASE_MILLIS,
+                    (remainingMillis() - MFI_AUTO_RESERVE_MILLIS).coerceAtLeast(0L),
+                )
+                val i2cDeadlineNanos = System.nanoTime() + i2cBudgetMillis * 1_000_000L
+                debugLog("mfi auto onboard I2C candidates=$paths phaseBudgetMs=$i2cBudgetMillis")
+                for ((index, path) in paths.withIndex()) {
+                    if (stale()) return
+                    val phaseRemainingMillis =
+                        ((i2cDeadlineNanos - System.nanoTime()) / 1_000_000L).coerceAtLeast(0L)
+                    if (phaseRemainingMillis <= 0L) {
+                        debugLog("mfi auto onboard I2C phase budget exhausted at $path")
+                        break
+                    }
+                    val nodesLeft = paths.size - index
+                    val perNodeMillis = (phaseRemainingMillis / nodesLeft)
+                        .coerceIn(MFI_AUTO_I2C_MIN_NODE_MILLIS, MFI_AUTO_I2C_MAX_NODE_MILLIS)
+                    triedI2cPaths += path
+                    val hit = tryLinuxI2cMfi(path, perNodeMillis)
+                    if (hit != null) {
+                        installMfiSession(hit.session, generation, hit.label, hit.cacheValue, updateCache = true)
+                        return
+                    }
+                }
+            }
+        }
+
+        // 3) CH341 USB bridge, only when a configured device is actually present.
+        if (!triedCh341 && config.ch341Devices.isNotEmpty() && remainingMillis() > 300L) {
+            if (stale()) return
+            val hit = tryCh341MfiAuto((remainingMillis() - 200L).coerceAtLeast(300L))
+            if (hit != null) {
+                installMfiSession(hit.session, generation, hit.label, hit.cacheValue, updateCache = true)
+                return
+            }
+        } else if (config.ch341Devices.isEmpty()) {
+            debugLog("mfi auto CH341 skipped: no candidate USB identities configured")
+        }
+
+        // 4) Software fallback, or fail closed in hardware-only mode.
+        val elapsedMillis = (System.nanoTime() - startedNanos) / 1_000_000L
+        if (!config.mfiAllowLocalFallback) {
+            debugLog("mfi auto hardware-only: no coprocessor found in ${elapsedMillis}ms")
+            if (!stale()) {
+                fail(
+                    IOException(
+                        "MFi hardware-only mode: no authentication coprocessor found " +
+                            "(onboard I2C ${triedI2cPaths}, CH341 ${config.ch341Devices})",
+                    ),
+                )
+            }
+            return
+        }
+        debugLog("mfi auto no hardware coprocessor in ${elapsedMillis}ms; falling back to local identity")
+        val session = loadLocalMfiSession(offlineDirectory)
+        installMfiSession(session, generation, "LocalOffline(fallback)", null, updateCache = true)
+    }
+
+    private class MfiAutoHit(val session: MfiSession, val label: String, val cacheValue: String)
+
+    /**
+     * Probes one onboard I2C node. Returns null (and logs) for every failure mode —
+     * missing node, permission denied, native bridge missing, no chip at 0x10/0x11, or
+     * a responder without an accessory certificate — so AUTO moves to the next backend.
+     */
+    private fun tryLinuxI2cMfi(path: String, probeTimeoutMillis: Long): MfiAutoHit? {
+        val transport = try {
+            LinuxI2cTransport.open(path)
+        } catch (error: Throwable) {
+            debugLog("mfi auto i2c $path open failed: ${error.javaClass.simpleName}: ${error.message}")
+            return null
+        }
+        try {
+            val client = MfiRuntime.scan(transport, probeTimeoutMillis)
+            val probes = mfiCandidateAddresses.associateWith { probeMfiCandidate(transport, it) }
+            for ((address, probe) in probes) {
+                debugLog("mfi auto i2c $path probe address=0x${address.toString(16)} ${probe.describe()}")
+            }
+            val selected = preferCertificateBearingAddress(client, transport, probes)
+            if (probes[selected.address7Bit]?.hasAccessoryCertificate != true) {
+                debugLog("mfi auto i2c $path responder has no accessory certificate; ignoring")
+                transport.close()
+                return null
+            }
+            debugLog(
+                "mfi auto i2c $path coprocessor ready address=0x${selected.address7Bit.toString(16)} " +
+                    "protocolMajor=${selected.protocolMajor()}",
+            )
+            return MfiAutoHit(
+                MfiSession(selected, transport),
+                "LinuxI2c($path)",
+                "i2c|$path|${selected.address7Bit}",
+            )
+        } catch (error: Throwable) {
+            debugLog("mfi auto i2c $path probe failed: ${error.javaClass.simpleName}: ${error.message}")
+            try {
+                transport.close()
+            } catch (_: Exception) {
+                // Best effort.
+            }
+            return null
+        }
+    }
+
+    /**
+     * AUTO CH341 attempt with a hard deadline covering permission wait + open + chip
+     * probe. No device present, permission denied/timed out, open failure and missing
+     * chip all return null so AUTO can fall back; none of them enter the unbounded
+     * wait/poll loops of the explicit USB_CH341 mode.
+     */
+    private fun tryCh341MfiAuto(timeoutMillis: Long): MfiAutoHit? {
+        if (config.ch341Devices.isEmpty()) return null
+        val deadlineNanos = System.nanoTime() + timeoutMillis * 1_000_000L
+        fun remainingMillis(): Long =
+            ((deadlineNanos - System.nanoTime()) / 1_000_000L).coerceAtLeast(0L)
+
+        val host = ensureCh341Host()
+        val device = host.discover().firstOrNull()
+        if (device == null) {
+            debugLog("mfi auto CH341 skipped: no configured device present ${config.ch341Devices}")
+            return null
+        }
+        debugLog(
+            "mfi auto CH341 device vid=0x${device.vendorId.toString(16)} " +
+                "pid=0x${device.productId.toString(16)} permission=${usbManager.hasPermission(device)}",
+        )
+
+        if (!usbManager.hasPermission(device)) {
+            val latch = CountDownLatch(1)
+            autoCh341PermissionDenied = false
+            autoCh341PermissionLatch = latch
+            try {
+                when (host.requestPermission(device)) {
+                    is Ch341UsbHost.PermissionRequest.AlreadyGranted -> Unit
+                    is Ch341UsbHost.PermissionRequest.Requested -> {
+                        onStatus(CarPlayStatus.RequestingMfiPermission)
+                        // The broadcast completes the latch; polling also covers car ROMs
+                        // that grant USB access without delivering the broadcast.
+                        while (remainingMillis() > 0L && !usbManager.hasPermission(device)) {
+                            if (latch.await(100L, TimeUnit.MILLISECONDS)) break
+                        }
+                    }
+                }
+            } catch (error: Throwable) {
+                debugLog("mfi auto CH341 permission request failed: ${error.message}")
+                return null
+            } finally {
+                autoCh341PermissionLatch = null
+            }
+            if (!usbManager.hasPermission(device)) {
+                debugLog(
+                    "mfi auto CH341 permission " +
+                        if (autoCh341PermissionDenied) "denied; falling back" else "timed out; falling back",
+                )
+                return null
+            }
+        }
+
+        var session: Ch341UsbSession? = null
+        try {
+            val opened = host.openBlocking(device)
+            session = opened
+            val transport = Ch341I2cTransport(opened)
+            config.ch341MfiResetGpio?.let { gpio ->
+                transport.pulseActiveLowReset(gpio)
+                if (!mfiResetLogged) {
+                    mfiResetLogged = true
+                    debugLog("mfi reset pulse gpio=D$gpio mode=low/high-z")
+                }
+            }
+            val probeMillis = remainingMillis().coerceIn(300L, MFI_AUTO_CH341_PROBE_MAX_MILLIS)
+            val client = MfiRuntime.scan(transport, probeMillis)
+            val probes = mfiCandidateAddresses.associateWith { probeMfiCandidate(transport, it) }
+            for ((address, probe) in probes) {
+                debugLog("mfi auto CH341 probe address=0x${address.toString(16)} ${probe.describe()}")
+            }
+            val selected = preferCertificateBearingAddress(client, transport, probes)
+            if (probes[selected.address7Bit]?.hasAccessoryCertificate != true) {
+                debugLog("mfi auto CH341 responder has no accessory certificate; ignoring")
+                opened.close()
+                return null
+            }
+            debugLog(
+                "mfi auto CH341 coprocessor ready address=0x${selected.address7Bit.toString(16)} " +
+                    "protocolMajor=${selected.protocolMajor()}",
+            )
+            return MfiAutoHit(
+                MfiSession(selected, opened),
+                "CH341(0x${device.vendorId.toString(16)}:0x${device.productId.toString(16)})",
+                "ch341|${device.vendorId}|${device.productId}|${selected.address7Bit}",
+            )
+        } catch (error: Throwable) {
+            debugLog("mfi auto CH341 failed: ${error.javaClass.simpleName}: ${error.message}")
+            try {
+                session?.close()
+            } catch (_: Exception) {
+                // Best effort.
+            }
+            return null
+        }
+    }
+
+    /**
+     * `/dev/i2c-N` nodes to probe, preferred configured path first. Listing /dev can be
+     * restricted on some ROMs, so fall back to existence checks for i2c-0..15. Capped so
+     * the enumeration phase fits its budget.
+     */
+    private fun enumerateLinuxI2cPaths(): List<String> {
+        val pattern = Regex("i2c-([0-9]+)")
+        val listed = try {
+            java.io.File("/dev").listFiles()
+                ?.mapNotNull { file ->
+                    pattern.matchEntire(file.name)?.let { file.absolutePath to it.groupValues[1].toInt() }
+                }
+                .orEmpty()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val paths = if (listed.isNotEmpty()) {
+            listed.sortedBy { it.second }.map { it.first }
+        } else {
+            (0..15).map { "/dev/i2c-$it" }.filter { java.io.File(it).exists() }
+        }
+        val preferred = config.linuxI2cPath
+        val ordered = if (preferred.isNullOrBlank()) {
+            paths
+        } else {
+            listOf(preferred) + paths.filter { it != preferred }
+        }
+        return ordered.take(MFI_AUTO_I2C_MAX_NODES)
+    }
+
+    private fun mfiCachePrefs() =
+        appContext.getSharedPreferences(MFI_CACHE_PREFS, Context.MODE_PRIVATE)
+
+    private fun readMfiBackendCache(): String? = try {
+        mfiCachePrefs().getString(MFI_CACHE_KEY, null)
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun writeMfiBackendCache(value: String?) {
+        try {
+            val editor = mfiCachePrefs().edit()
+            if (value == null) editor.remove(MFI_CACHE_KEY) else editor.putString(MFI_CACHE_KEY, value)
+            editor.apply()
+        } catch (_: Exception) {
+            // Cache is an optimization only; never fail MFi startup over it.
+        }
+    }
+
+    /** Blocking local-identity load; caller must be off the main thread. */
+    private fun loadLocalMfiSession(directory: java.io.File): MfiSession {
+        val signatures = AtomicInteger(0)
+        val client = LocalMfiAuthenticationClient.load(directory) { size ->
+            debugLog("mfi local signature count=${signatures.incrementAndGet()} digestBytes=$size")
+        }
+        debugLog(
+            "mfi local offline ready protocolMajor=${client.protocolMajor()} " +
+                "certificateBytes=${client.readCertificate().size}",
+        )
+        return MfiSession(client, null)
+    }
+
+    private fun openLocalMfi(directory: java.io.File) {
+        debugLog("mfi discovery backend=LocalOffline remoteFallback=disabled")
+        val generation = mfiGeneration.get()
+        executor.execute {
+            try {
+                val session = loadLocalMfiSession(directory)
+                installMfiSession(session, generation, "LocalOffline", null, updateCache = false)
             } catch (error: Throwable) {
                 // A broken local identity must fail closed rather than silently use the helper.
                 fail(error)
@@ -2199,6 +2609,11 @@ class CarPlayController(
     }
 
     companion object {
+        /** Telephony HID index：摘机/接听（kiaplay HOOK_SWITCH）。 */
+        private const val TELEPHONY_HOOK_SWITCH = 1
+
+        /** Telephony HID index：挂断/拒接（kiaplay DROP）。 */
+        private const val TELEPHONY_DROP = 3
         private const val IAP2_IPHONE_UUID = "00000000-deca-fade-deca-deafdecacafe"
         private const val HOTSPOT_START_TIMEOUT_MILLIS = 60_000L
         private const val WIFI_P2P_START_TIMEOUT_MILLIS = 20_000L
