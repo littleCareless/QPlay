@@ -135,3 +135,40 @@ MFi 协处理器（如 MFI337S3959）走 I2C、地址 0x10/0x11，xcertplay/QPla
 2. 车上：拍 SW 版本全串+Android 版本；确认试装原版 v0.9.2（第 5 节）；
    确认是否装探测 APK（第 4 节二级，源码已备、等确认再构建）。
 3. 构建上游代码前确认（执行风险检查要求）。
+
+## 7. 完整实现与构建结果（2026-12-22，宁确认不用探针、aufn/kiaplay实车测过）
+
+### 实现清单
+- M3 仪表：HumaxClusterOutput 完整接线（VHAL VENDOR_CANTX_CLU_TBT_*、iAP2 RouteGuidance 翻译、MCAN 码表、距离编码、单线程 worker、默认开、vhal_prop_set 不存在时 dry-run 日志）。NAVI_STATUS_GUIDING=1（备选 6，实车 A/B 单常量）。
+- M4 方控 GLOBAL_BUTTON（231 Siri/274/275 切歌/166/167 播放暂停/5/6 接听挂断，166/167 按 kiaplay 实测）、SVM/360 倒挡让出恢复（ACTION_CAM_STARTED/STOPED + Settings.Global 双通道，退挡 400ms 重绑 Surface 请求关键帧）、音频 usage 路由+焦点协调（media1/call2/ringtone6/navigation12/Siri16）、日夜联动（DISPLAY_MODE_TYPE + VHAL 夜传感器轮询）。
+- MFi AUTO：默认硬件自检测（缓存→/dev/i2c-* 枚举探 0x10/0x11→CH341→软件身份兜底），总预算 4.5s；Settings.mfiMode=auto/hardware-only/local（暂无 UI，prefs 设置）。新增 libxcertplay_i2c.so JNI（arm64-v8a+armeabi-v7a）。
+- 剥离：BYD 仪表/HUD/SOME-IP、奇瑞 CAN 桥、丰田/iCAR/Redmi 等非 K5 车型功能代码、品牌 Manifest queries/权限/组件、BYD 图标资源与诊断文案。保留：AGPL 声明、上游致谢（含 BYDMate）、四协议手机生态必需标识、百度 CarLife SDK 内部常量、vehicle_brands 车型选择数据、历史决策注释。APK dex 审计：Humax*/MfiDeviceScanner/SvmCameraWatcher 在包内，com/byd、BydHud、CheryCan、someip 类名零残留。
+
+### 构建命令（通用，不含本机路径）
+```bash
+git submodule update --init --recursive
+export JAVA_HOME=<JDK17 路径>
+export ANDROID_HOME=<Android SDK 路径>   # 需 platforms android-36+34、build-tools 35.0.0、NDK 27、CMake 3.22.1
+export PATH=$JAVA_HOME/bin:$PATH
+cd source
+./gradlew :app:testGithubDebugUnitTest :app:assembleGithubDebug :app:assembleGithubRelease
+```
+注：本机 lintVitalAnalyze（openhc:platform/contract/app）因 Kotlin embeddable 与 lint 工具链不兼容报 PrintingMessageCollector NoClassDefFound，构建时以 -x 跳过 lintVital 三任务；app lint 单独跑结果见交付报告。injectIccoaDex 需 java 在 PATH 中（追加 ICCOA SDK dex 并重签名）。
+
+### 产物（2026-12-22 本机构建）
+- Release：com.qplay.app 0.9.2 (141)，minSdk16/target36，arm64-v8a+armeabi-v7a，13,523,429 B，SHA-256 5797b9fe9770b0b4dda506415dc12a77fc204c39b45a342eaa69a73749607452，签名证书 SHA-256 3464200ac28fa4ed3482c38143f1012da2aab4180ae952aedb7b9bfbfacb3f65（仓内 keystore 签名，injectIccoaDex 重签名后 apksigner verify 通过，META-INF 未保护警告为注入方式固有）。
+- Debug 日志版：com.qplay.app.debug 0.9.2-debug (141)，22,444,304 B，SHA-256 5ceb04856a3a00887661f57a85ac962b90af3065ac2bfe7664a449e9414acaeb。
+- 单测：testGithubDebugUnitTest 全过（见交付报告计数）。
+
+### 装车清单（停车操作，不再要求探针）
+1. 备份回退：记录原厂 SW 版本；确认可卸载第三方 APK；先装 debug 版看日志，稳定后换 release（包名不同可共存，勿同时开 CarPlay）。
+2. 权限：蓝牙/Wi-Fi/定位/悬浮窗/录音/USB 逐项授予；WRITE_SECURE_SETTINGS 拿不到属预期降级。
+3. MFi AUTO 日志：启动 CarPlay 看日志后端选择（I2C 节点/CH341/软件兜底）；怀疑硬件签名异常时 prefs 设 mfiMode=hardware-only 复现。
+4. CarPlay 有线→无线：有线先通（画面/触控/音频/Siri），再拔线验无线自动上屏与重连。
+5. 仪表 TBT：CarPlay 导航看仪表转向/距离/路名；无显示先查日志 VHAL 写入与 NAVI_STATUS（1 不行改常量 6 A/B）。
+6. 方控：231 Siri、274/275 切歌、166/167 播放暂停（与 hm 文档 CHANNEL 语义冲突，以实车为准）、5/6 接听挂断；装后重启车机刷新 GLOBAL_BUTTON 接收者缓存。
+7. 360 SVM：导航中挂倒挡，倒车画面优先；退挡 400ms 内回 CarPlay 画面（不恢复看 SvmCameraWatcher 日志）。
+8. 音频：媒体/通话/铃声/导航提示/Siri 五路音量与 duck；原厂收音机/UVO 提示音共存。
+9. 日夜：自动大灯/手动日夜切换，CarPlay 地图外观跟随。
+10. 百度/UVO 共存：退出 QPlay 后原厂 CarLife/百度导航/UVO 各开一次；蓝牙列表只留本机 iPhone。
+11. 日志抓取：debug 版 logcat 过滤 Humax/Mfi/Svm/CarPlay 关键字；异常时保留完整日志再卸载回退。

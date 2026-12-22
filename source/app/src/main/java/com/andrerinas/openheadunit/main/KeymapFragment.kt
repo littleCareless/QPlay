@@ -199,7 +199,6 @@ class KeymapFragment : Fragment(), MainActivity.KeyListener {
 
     override fun onResume() {
         super.onResume()
-        refreshSniffText()
         val filter = IntentFilters.keyEvent
         filter.addAction("com.andrerinas.openheadunit.DEBUG_KEY")
         ContextCompat.registerReceiver(requireContext(), keyCodeReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
