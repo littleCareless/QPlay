@@ -149,10 +149,6 @@ class Settings(private val context: Context) {
             prefs.edit().putBoolean("gps-navigation", value).apply()
         }
 
-    var bydNavigationEnabled: Boolean
-        get() = prefs.getBoolean("byd-navigation-enabled", false)
-        set(value) { prefs.edit().putBoolean("byd-navigation-enabled", value).apply() }
-
     // ---------------------------------------------------------------- instrument cluster mirror
     //
     // A sampled copy of the Android Auto picture drawn on the BYD cluster's projection display.

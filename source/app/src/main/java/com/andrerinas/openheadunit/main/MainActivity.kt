@@ -129,7 +129,6 @@ class MainActivity : BaseActivity() {
             java.io.File("/sdcard/QPlayBoot").mkdirs()
             java.io.File("/sdcard/QPlayBoot/4-activity.txt").writeText("ok")
         }
-        com.andrerinas.openheadunit.hud.BydNavigationOutputs.onAppOpened(applicationContext)
 
         logLaunchSource()
         clearBootLoopGuardIfOpenedByHand()

@@ -456,7 +456,6 @@ class AapService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        com.andrerinas.openheadunit.hud.BydNavigationOutputs.stop()
         com.andrerinas.openheadunit.cluster.ClusterProjectionController.onSessionStopped()
         AppLog.i("AapService: onTaskRemoved — attempting restart")
         try {
@@ -469,7 +468,6 @@ class AapService : Service() {
     }
 
     override fun onDestroy() {
-        com.andrerinas.openheadunit.hud.BydNavigationOutputs.stop()
         com.andrerinas.openheadunit.cluster.ClusterProjectionController.onSessionStopped()
         AppLog.i("AapService destroying... (wakeLock held=${bootWakeLock?.isHeld == true})")
         isDestroying = true

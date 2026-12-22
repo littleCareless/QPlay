@@ -29,7 +29,7 @@ import com.shilapi.xcertplay.airplay.AirPlaySession
 import com.shilapi.xcertplay.airplay.AirPlaySessionListener
 import com.shilapi.xcertplay.airplay.AirPlayTcpAccepted
 import com.shilapi.xcertplay.airplay.PairingStore
-import com.shilapi.xcertplay.hud.BydNavigationOutputs
+import com.shilapi.xcertplay.hud.HumaxNavigationOutputs
 import com.shilapi.xcertplay.iap2.message.Iap2NowPlayingCodec
 import com.shilapi.xcertplay.iap2.session.Iap2Session
 import com.shilapi.xcertplay.iap2.wire.Iap2Frame
@@ -170,7 +170,7 @@ class CarPlayController(
         require(!config.locationReportingEnabled || locationProvider != null) {
             "A location provider is required when location reporting is enabled"
         }
-        BydNavigationOutputs.start(context.applicationContext)
+        HumaxNavigationOutputs.start(context.applicationContext)
     }
 
     private enum class Phase { IDLE, MFI, WIRELESS, IPHONE, REENUMERATION, DATAPATHS, CONTROL }
@@ -269,7 +269,7 @@ class CarPlayController(
         override val wantsTrace: Boolean get() = uiListener?.wantsTrace == true
 
         override fun onSessionActive(session: AirPlaySession) {
-            if (activeSession !== session) BydNavigationOutputs.start(appContext)
+            if (activeSession !== session) HumaxNavigationOutputs.start(appContext)
             activeSession = session
             mediaState.resume()
             debugLog(
@@ -283,7 +283,7 @@ class CarPlayController(
             if (activeSession === session) {
                 activeSession = null
                 mediaState.disconnected()
-                BydNavigationOutputs.endNow()
+                HumaxNavigationOutputs.endNow()
             }
             debugLog("AirPlay session ended peer=${session.host}")
             uiListener?.onSessionEnded(session)
@@ -438,7 +438,7 @@ class CarPlayController(
             closed = true
         }
         mediaState.close()
-        BydNavigationOutputs.endNow()
+        HumaxNavigationOutputs.endNow()
         closeReceivers()
         availabilityPollGeneration.incrementAndGet()
         wirelessGeneration.incrementAndGet()
@@ -494,10 +494,10 @@ class CarPlayController(
         }
     }
 
-    // HUD (SOME/IP) and cluster (AMap broadcast) keep separate state so one failing cannot stall the other.
+    // Route guidance goes to the Humax cluster output; it filters to 0x5201/0x5202 itself.
     private fun onControlFrame(source: Iap2Session, frame: Iap2Frame) {
         if (frame.messageId == Iap2NowPlayingCodec.UPDATE) mediaState.receive(source, frame)
-        else BydNavigationOutputs.onFrame(frame)
+        else HumaxNavigationOutputs.onFrame(frame)
     }
 
     private fun startMfi() {
