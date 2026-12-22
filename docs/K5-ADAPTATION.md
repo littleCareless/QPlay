@@ -1,0 +1,137 @@
+# QPlay → K5 凯酷（HUMAX CHN.SOP）适配准备
+
+日期：2026-12-22。路线：开源 AGPL-3.0，fork 自用适配，不分发 APK、不商用。
+上游：https://github.com/deku772/QPlay （v0.9.2，versionCode 141）
+
+## 0. Fork 状态（2026-12-22 已完成 fork，待宁确认后建分支）
+
+- 宁已在 GitHub 网页 fork：https://github.com/littleCareless/QPlay （Public，AGPL-3.0，
+  GitHub 标记 Fork，默认分支 `master`，最新提交 `6e6a19baddf4891d52053a22794cf7f3974652b5`，
+  作者 deku772，与上游一致；仓库创建于 2026-12-22）。
+- 已克隆到 `~/workspace/qplay-k5/fork/`（与 `upstream/` 并存，origin 指向 littleCareless/QPlay）。
+- **适配分支 `k5-adaptation` 尚未创建**：克隆内容触发执行风险检查，按安全规则暂停在该仓库内
+  运行 git/构建/运行代码，需宁明确确认「继续处理 fork 仓库内容」后再建分支与放适配文档副本。
+- 本机 gh 仍未登录：本地分支建好后也无法推送；宁 `gh auth login` 登录 littleCareless 后可推送，
+  不索要密码。
+- 探测 APK 源码：`~/workspace/qplay-k5/probe/MfiProbeActivity.java`（未构建，等宁确认）。
+- 下一步（宁）：车上拍 SW 版本串 + Android 版本；确认试装原版 v0.9.2；确认构建探测 APK；
+  确认继续处理 fork 内容后建 `k5-adaptation` 分支。
+
+## 1. 工程结构（已核实，读源码）
+
+- 根：`source/` 为 Gradle 工程（settings.gradle.kts，模块 `:app` + `:contract`），
+  另有 `docs/`（构建交接、CarLife/HiCar 方案、低端车机适配）、`third_party/`、`decompiled-sdk/`、`tools/`。
+- app：applicationId `com.qplay.app`，compileSdk/targetSdk 36，minSdk 16（debug 变体 minSdk 21），
+  双 ABI jniLibs（arm64-v8a / armeabi-v7a，含 libusb/libusbio 等），产物名 `QPlay-<version>.apk`，
+  另有 floating 变体。签名：`headunit-release-key.jks` + `key.properties` 在仓内（自用可沿用或换自有 key；
+  换 key 后与原版 APK 不能覆盖升级，需先卸载）。
+- 包结构（app/src/main/java）：
+  - `com.andrerinas.openheadunit` — Headunit Revived 基座：aap(AA)、carlife、carplay(投影 Activity/Runtime)、
+    cluster（仪表镜像）、hud（BYD 输出）、connection（方控/热点）、decoder、view、main/settings。
+  - `com.shilapi.xcertplay` — CarPlay 栈：iap2、airplay、mfi、transport、network、orchestration、hud(BYD)。
+  - `com.qplay` — app 本体、floating、update、hicar（stack/startup/wifi/wireless）。
+  - `com.baidu.carlifevehicle` — 百度 CarLife 车机 SDK 代码；`com.ucar` 等。
+- 权限（AndroidManifest，节选关键）：蓝牙全套、Wi-Fi 状态/变更/组播、定位（含后台）、录音、
+  悬浮窗、MANAGE_USB、开机自启、前台服务、WRITE_SETTINGS/WRITE_SECURE_SETTINGS、
+  QUERY_ALL_PACKAGES、REQUEST_INSTALL_PACKAGES、相机、电话状态等共 36 项。
+  K5 上逐项授权，WRITE_SECURE_SETTINGS 普通 APK 一般拿不到，属可选降级项，需实测影响。
+
+## 2. CarPlay 链路与 MFi（关键修正）
+
+之前结论「QPlay 不碰原车 MFi」需修正：**代码里有完整的硬件 MFi 通道**，软件身份只是其一。
+
+- 软件身份：`app/src/main/assets/offline-mfi/`（certificate.p7b + identity.pk8），
+  `LocalMfiAuthenticationClient`（P-256，NONEwithECDSA，32 字节摘要直接签）。
+  注释明说：签名有效只证明密钥自洽，不保证 iPhone 信任。
+- 硬件通道：`MfiAuthenticator` 接口（protocolMajor/readCertificate/signChallenge）三实现：
+  Local（软件）、Remote（远程服务/BAA）、`MfiAuthenticationClient`（真协处理器寄存器协议，
+  寄存器 0x00 设备版本、0x02 协议主版本、0x30 证书长度、128 字节窗口读证书，LIVI I2C 序列）。
+- 发现：`MfiDeviceScanner` 探 I2C 地址 **0x10、0x11**（选 0x00 寄存器+STOP+纯读），
+  `MfiRuntime.scan()` 15 秒超时封装。
+- I2C 传输两条：`Ch341I2cTransport`（USB CH341 桥外接 MFi 芯片）、
+  `LinuxI2cTransport`（板载 `/dev/i2c-N` 节点；注释明说需目标构建授予 app 访问权，
+  不绕 SELinux/设备权限）。
+- iAP2：`com.shilapi.xcertplay.iap2`（body/catalog/message/session/trace/wire），
+  transport 含蓝牙 RFCOMM、有线 USB mux/NCM、无线 control、Lockdown 配对。
+- 无线：network 包 Wi-Fi P2P group、LocalOnlyHotspot、手动热点、车机热点复用多模式。
+- AirPlay：`airplay/AirPlaySession.kt`、`MfiSapAuthSetup.kt`。
+
+**对 K5 的意义**：若 HUMAX 把原车 MFi 协处理器挂在某条 I2C 总线上且 `/dev/i2c-N`
+对第三方 APK 可 open，fork 只需选 LinuxI2cTransport + 扫描，即可用原车真身份，
+绕开借身份的失效风险。若节点被 SELinux/权限锁死（大概率），退回软件身份，
+或外接 CH341+MFi 芯片（多一个 USB 设备，不优雅）。这正是第 4 节探测要回答的。
+
+## 3. 仪表 / 方控 / 共存适配点
+
+- 仪表数据：iAP2 RouteGuidance（0x5201/0x5202）已解析（maneuver/距离/路名/剩余里程时间，
+  见 xcertplay/hud/BydHudRouteState、BydManeuverCodes、iap2/catalog/Iap2Endpoint）。
+- 仪表输出：全部 BYD 专用——openheadunit/hud/Byd*（SOME/IP HUD、高德广播 com.byd.*）、
+  xcertplay/hud/BydClusterBridge。**K5 适配点①**：新增 HumaxClusterOutput，
+  把同一份 RouteGuidance 数据喂给 HUMAX 仪表通道；但 HUMAX 通道协议（广播/CAN/私有服务）未知，
+  需先探原厂百度导航触发仪表时发的广播/服务（logcat + 包名清单，见探测步骤）。
+- 仪表镜像：openheadunit/cluster 有完整的次屏 Presentation 镜像（ClusterProjectionController 等，
+  AA 单流采样镜像）。若 HUMAX 仪表是独立 Display 且允许第三方 Presentation，可直接镜像地图画面，
+  比元数据通道更省事——探测时看 Display 列表。
+- 方控：connection/CarKeyReceiver（广播 KeyEvent）、SteeringWheelKeyForwarder、
+  CheryCanKeyBridge（奇瑞专用）。**适配点②**：实测 HUMAX 方控走标准 MediaSession/KeyEvent
+  还是私有广播；标准则零改动，私有则加一个 Receiver 映射。
+- 360/倒车共存：文档未提。**适配点③**：试装时挂倒挡验证投屏 Activity 是否被原厂倒车画面顶掉、
+  退出倒挡能否恢复；若冲突，加倒挡广播监听自动让出/恢复（需先探倒挡信号广播）。
+- 签名/安装：**适配点④**：原版 APK 签名 HUMAX 是否接受（白名单问题，issue #3 有百度车机装不上的先例）；
+  自编译换自有 key 同理，第一步验证。
+- 其他：分辨率/ DPI、音频焦点（原厂收音机/UVO 提示音共存）、开机自启、蓝牙列表只能一台 iPhone 的限制。
+
+## 4. 探原车 MFi 调用方案（只读，宁在车上执行）
+
+公开资料：无 HUMAX CHN.SOP 专用 MFi 暴露方式记载（已搜中英文）。通用事实：
+MFi 协处理器（如 MFI337S3959）走 I2C、地址 0x10/0x11，xcertplay/QPlay 已实现寄存器协议；
+成败取决于车机是否把 I2C 节点暴露给第三方 APK。
+
+探测分三级，全部只读、不刷机、不改系统、停车操作：
+
+**一级（零安装，5 分钟）**
+1. 设置→系统/版本：拍 SW 版本全串（DL3C.CHN.SOP...）、Android 版本。
+2. 工程模式（若有入口）：看硬件/外设列表有无 MFi/iAP2/CarPlay 字样，拍照。
+3. 预期：确认平台与系统版本；风险：无。不要改工程模式任何开关。
+
+**二级（装探测 APK，宁确认后）**
+- 源码已备：`~/workspace/qplay-k5/probe/MfiProbeActivity.java`（未构建未分发）。
+  只读列：Build 信息、/dev/i2c-* 节点及 canRead/canWrite/open 是否成功（open 后立即关，
+  不发 I2C 事务）、含 carplay/mfi/iap2/humax/kia/carlife/uvo 的包名、公开系统服务存在性。
+- 预期判读：有 i2c 节点且 open=OK → 硬件 MFi 路线大概率通，下一步用 QPlay 的
+  MfiDeviceScanner 探 0x10/0x11（只读寄存器 0x00）；节点存在但 open=FAIL → SELinux/权限锁，
+  退软件身份；无节点 → 同退。
+- 风险：装第三方 APK 本身（宁已确认车机可装）；探测不写任何东西，可卸载。
+
+**三级（logcat，需 ADB 或车机终端入口，视条件）**
+- 原厂百度导航开导航时抓 logcat，看仪表映射的广播 action/服务名；
+  挂倒挡看倒车信号广播；按方控看 KeyEvent/广播。只读抓日志，不改系统。
+- 预期：拿到 HUMAX 仪表/倒挡/方控三条通道的真实接口，适配点①②③从猜测变清单。
+
+## 5. 试装清单（QPlay v0.9.2 原版先行，停车操作）
+
+顺序：签名→有线→无线→360→仪表→方控→回退。每步不过先停，不要跳步。
+
+1. **安装**：装原版 APK。预期：正常安装、图标出现。排障：解析错误=ABI/Android 版本；
+   安装被拒/签名校验=白名单，需自编译换签名或放弃此路；装完逐项给权限（蓝牙/Wi-Fi/定位/悬浮窗/录音/USB）。
+2. **有线 CarPlay**：USB 线连 iPhone（蓝牙先配对，列表只留这一台）。
+   预期：QPlay CarPlay Tab 出画面、触控、音频走车机喇叭、Siri 可唤醒。
+   排障：无反应换 USB 口（数据口/充电口）；只充电=线材或 USB 角色问题；黑屏有声=解码/分辨率。
+3. **无线 CarPlay**：拔线，蓝牙触发→Wi-Fi P2P/热点交接。
+   预期：30 秒内自动上屏。排障：P2P 不通切热点复用模式；频繁断=5GHz/信道/车机 Wi-Fi 能力。
+4. **360/倒车共存**：CarPlay 导航中挂倒挡。预期：倒车画面优先，退挡回 CarPlay。
+   排障：画面被顶掉不恢复=适配点③需改代码；倒车不显示=立即停用并卸载（安全项）。
+5. **仪表**：CarPlay 开导航看仪表。预期（大概率）：无映射（BYD 出口）。记录现象即可，
+   这是适配点①的输入，不是失败。
+6. **方控**：音量/切歌/接听。预期：音量多半通（系统级），切歌看 MediaSession。
+   记录哪几颗通、哪几颗不通。
+7. **原厂共存**：退出 QPlay，用原厂 CarLife/百度导航/UVO 各开一次。
+   预期：全部正常。排障：蓝牙被占、音频焦点残留→重启车机恢复并记录。
+8. **回退**：卸载 QPlay，确认原厂功能如初。不 root 不刷机，卸载即净。
+
+## 6. 下一步（需宁）
+
+1. GitHub：登录 gh 或网页 fork，给我仓库地址（第 0 节）。
+2. 车上：拍 SW 版本全串+Android 版本；确认试装原版 v0.9.2（第 5 节）；
+   确认是否装探测 APK（第 4 节二级，源码已备、等确认再构建）。
+3. 构建上游代码前确认（执行风险检查要求）。
