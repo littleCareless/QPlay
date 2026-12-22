@@ -169,7 +169,7 @@ class Settings(private val context: Context) {
 
     // ---------------------------------------------------------------- instrument cluster mirror
     //
-    // A sampled copy of the Android Auto picture drawn on the BYD cluster's projection display.
+    // A sampled copy of the Android Auto picture drawn on a secondary (cluster) display.
     // Off by default: it only does anything on a unit whose cluster is exposed as a public
     // presentation display, and a second screenful of video is not free.
     //
@@ -185,8 +185,8 @@ class Settings(private val context: Context) {
     /**
      * Which part of the cluster display the mirror may use.
      *
-     * AUTO is per-firmware (see `ClusterDisplayPolicy.viewport`) and is the only value that is safe
-     * everywhere, because covering the stock instrument panels hides the speed and gear read-outs.
+     * AUTO uses the whole secondary display (see `ClusterDisplayPolicy.viewport`); the band/card
+     * modes keep part of the stock instrument panels visible.
      */
     var clusterMapViewport: ClusterViewportMode
         get() {
@@ -222,8 +222,8 @@ class Settings(private val context: Context) {
     /**
      * Skip the Presentation carrier and always launch a host activity instead.
      *
-     * Exists because `Presentation` is not guaranteed to composite on every firmware; DiPlay's
-     * working DiLink 4.0 build uses an activity on the display for exactly this reason.
+     * Exists because `Presentation` is not guaranteed to composite on every firmware; an
+     * activity launched onto the display is the fallback carrier.
      */
     var clusterMapUseHostActivity: Boolean
         get() = prefs.getBoolean("cluster-map-host-activity", false)
@@ -357,7 +357,7 @@ class Settings(private val context: Context) {
     var viewMode: ViewMode
         get() {
             val stored = if (prefs.contains("view-mode")) prefs.getInt("view-mode", -1) else null
-            val value = com.andrerinas.openheadunit.view.ProjectionRendererPolicy.resolve(stored, Build.MODEL)
+            val value = com.andrerinas.openheadunit.view.ProjectionRendererPolicy.resolve(stored)
             return ViewMode.fromInt(value) ?: ViewMode.TEXTURE
         }
         set(viewMode) {
@@ -450,7 +450,7 @@ class Settings(private val context: Context) {
         set(value) { prefs.edit().putInt("inset-right", value).apply() }
 
     var insetBottom: Int
-        get() = prefs.getInt("inset-bottom", 0) // DiLink fullscreen is handled by BydFullscreen (no letterbox inset)
+        get() = prefs.getInt("inset-bottom", 0)
         set(value) { prefs.edit().putInt("inset-bottom", value).apply() }
 
     // Cached Surface Dimensions (used to avoid mismatch flicker on next start)
@@ -786,9 +786,9 @@ class Settings(private val context: Context) {
         get() = prefs.getBoolean("enable-audio-sink", true)
         set(value) { prefs.edit().putBoolean("enable-audio-sink", value).apply() }
 
-    /** BYD manages A2DP outside Android's normal Bluetooth profile reporting. */
+    /** Some head units manage A2DP outside Android's normal Bluetooth profile reporting. */
     var musicViaBluetooth: Boolean
-        get() = prefs.getBoolean("music-via-bluetooth", Build.MODEL == "DiLink5.1")
+        get() = prefs.getBoolean("music-via-bluetooth", false)
         set(value) { prefs.edit().putBoolean("music-via-bluetooth", value).apply() }
 
     val effectivePlaybackFocusMode: PlaybackFocusPolicy.Mode

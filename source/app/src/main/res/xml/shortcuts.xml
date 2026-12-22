@@ -3,7 +3,7 @@
     RELEASE copy: android:targetPackage must equal the *release* applicationId
     (defaultConfig.applicationId = com.andrerinas.headunitrevived).
 
-    The debug build type appends applicationIdSuffix = ".bydhudtest", so it gets its own
+    The debug build type appends applicationIdSuffix = ".debug", so it gets its own
     copy at app/src/debug/res/xml/shortcuts.xml which overrides this file. ${applicationId}
     cannot be used here (manifest placeholders are not substituted outside
     AndroidManifest.xml), and a mismatch makes every launcher long-press shortcut a silent

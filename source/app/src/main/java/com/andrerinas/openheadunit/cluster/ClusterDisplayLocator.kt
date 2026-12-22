@@ -7,10 +7,10 @@ import android.view.Display
 import com.andrerinas.openheadunit.utils.AppLog
 
 /**
- * Finds the BYD instrument-cluster projection display.
+ * Finds a secondary (instrument-cluster) projection display.
  *
- * BYD publishes the cluster's projection area as a **public presentation display**, which is the
- * only reason a third-party app can draw there at all. `getDisplays(DISPLAY_CATEGORY_PRESENTATION)`
+ * Only a **public presentation display** can be drawn on by a third-party app at all.
+ * `getDisplays(DISPLAY_CATEGORY_PRESENTATION)`
  * is therefore the correct query: it returns exactly the displays the window manager will let us
  * put a window on, so a display we cannot use never becomes a candidate in the first place.
  *
@@ -56,7 +56,7 @@ object ClusterDisplayLocator {
     /**
      * The cluster display to use, or null when the unit does not expose one.
      *
-     * @param preferredName exact display name pinned by the user; wins over the automatic order when
+     * @param preferredName exact display name pinned by the user; wins over the first candidate when
      *   that exact display is present, so an advanced user can always override the heuristic.
      * @param explicitDisplayId display id pinned by the user, or -1. Searched only among the
      *   presentation candidates, so it cannot be used to reach a display we are not allowed to use.

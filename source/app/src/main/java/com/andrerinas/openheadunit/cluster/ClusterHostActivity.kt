@@ -16,9 +16,8 @@ import com.andrerinas.openheadunit.utils.AppLog
 /**
  * Fallback carrier for the mirror: a real activity launched onto the cluster display.
  *
- * Needed because `Presentation` is not guaranteed to composite on every firmware. DiPlay's working
- * DiLink 4.0 build does not use a presentation at all — it starts its own activity with
- * `setLaunchDisplayId` — so both carriers are kept and the controller tries them in order.
+ * Needed because `Presentation` is not guaranteed to composite on every firmware, so both
+ * carriers are kept and the controller tries them in order.
  *
  * The viewport travels in the intent rather than in a process-global so a relaunched activity still
  * lays itself out correctly, and so a stale global can never put the picture in the wrong band.

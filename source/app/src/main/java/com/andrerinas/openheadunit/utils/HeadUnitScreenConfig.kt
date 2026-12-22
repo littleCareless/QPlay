@@ -62,12 +62,11 @@ object HeadUnitScreenConfig {
             // On API 30+, bounds on an Activity context often return the usable area.
             // We use the displayMetrics as a fallback for the physical area.
             //
-            // DiLink 5.1 caveat: BYD's "byd-freeform" windowing mode clamps the activity's
-            // appBounds (and therefore displayMetrics) to 1920x984 while the window frame
-            // (currentWindowMetrics.bounds) really is the full 1920x1080 with both system
-            // bars hidden. Taking displayMetrics at face value makes the "real" screen
-            // 96px shorter than the view BydFullscreen actually draws into, which shows up
-            // as a vertically stretched picture plus a growing touch offset down the screen.
+            // Some OEM windowing modes clamp the activity's appBounds (and therefore
+            // displayMetrics) below the real window frame (currentWindowMetrics.bounds).
+            // Taking displayMetrics at face value makes the "real" screen shorter than
+            // the view actually drawn into, which shows up as a vertically stretched
+            // picture plus a growing touch offset down the screen.
             // The real area can never be smaller than the window we are given, so clamp it up.
             realW = Math.max(displayMetrics.widthPixels, bounds.width())
             realH = Math.max(displayMetrics.heightPixels, bounds.height())
@@ -165,8 +164,8 @@ object HeadUnitScreenConfig {
             realScreenWidthPx = cachedW + systemInsetLeft + systemInsetRight
             realScreenHeightPx = cachedH + systemInsetTop + systemInsetBottom
             AppLog.i("[UI_DEBUG_FIX] HeadUnitScreenConfig: Using cached surface dimensions: ${cachedW}x${cachedH} (anchor: ${realScreenWidthPx}x${realScreenHeightPx})")
-            // A cached surface recorded while the window was clamped (e.g. a DiLink session
-            // before the fullscreen enforcer had run) must never shrink the immersive anchor
+            // A cached surface recorded while the window was clamped must never shrink
+            // the immersive anchor
             // below the window we are actually drawing into - that reintroduces the stretch
             // and the touch offset. Self-heals a stale cache instead of requiring a wipe.
             if (immersive && (realScreenWidthPx < defaultAnchorW || realScreenHeightPx < defaultAnchorH)) {

@@ -6,8 +6,7 @@ package com.andrerinas.openheadunit.cluster
  * [CRUISE] and [NAVIGATION] are distinct states rather than one "active" flag because Android Auto
  * reports them separately: `INSTRUMENT_CLUSTER_NAVIGATION_STATUS` carries an `ACTIVE` / `INACTIVE` /
  * `REROUTING` enum, and `INACTIVE` is exactly "a map is on screen, but no route is being guided".
- * The same reading is already used by the BYD guidance mapper, which ignores everything that is not
- * `ACTIVE` before it converts a snapshot into an instrument payload.
+ * Only `ACTIVE` means a route is actually being guided.
  */
 enum class NavigationActivity {
     /** No map app is driving the cluster view. */

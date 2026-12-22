@@ -36,7 +36,7 @@ import java.util.Set;
 /**
  * QPlay 车机端 ICCOA CarLink（小米 CarWith）SDK 生命周期管理器。
  *
- * <p>本类只管 SDK：初始化 / 广播 / 投屏 Surface / 回调转发。UI 与 BYD 输出通过
+ * <p>本类只管 SDK：初始化 / 广播 / 投屏 Surface / 回调转发。UI 与仪表/HUD 输出通过
  * {@link Listener} 解耦（由 Activity 或 {@code IccoaNavigationBridge} 实现）。
  *
  * <p><b>★ init-once 状态机</b>：{@link UCarAdapter#init} 在 SDK 内部是「进程一次性」
@@ -61,7 +61,7 @@ public class IccoaManager {
          * 10006 建链超时（鉴权通过后 10 秒内没建好） / 10007 用户确认超时。
          */
         default void onConnectFailed(int errorCode) { }
-        /** 手机导航信息（POC-2 / BYD 仪表与 HUD 的数据源）。 */
+        /** 手机导航信息（仪表与 HUD 的数据源）。 */
         void onNavigation(UCarCommon.NavigationInfo info);
 
         /**

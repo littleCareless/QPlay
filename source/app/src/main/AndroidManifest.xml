@@ -21,9 +21,6 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
-        <package android:name="com.byd.clusterdebug" />
-        <package android:name="com.byd.amapservice" />
-        <package android:name="com.ts.car.someip.service" />
         <!-- Navigation apps the ICCOA SDK probes for on the head unit. -->
         <package android:name="com.baidu.BaiduMap" />
         <package android:name="com.autonavi.minimap" />
@@ -135,13 +132,13 @@
         <!--
             iCAR03 修复�?026-11-15）：WeCar ROM 对可缩放（resizable）的第三方应用默认塞�?            右半屏停靠窗口；声明 resizeableActivity=false 的应用（亿联 7.3、Carlink 2.0.0001
             实测）会拿到全屏容器。此�?application 级置 false 让所有页面全屏，
-            IcocaProjectionActivity 同步�?false（activity 级会覆盖 application 级）�?            ClusterHostActivity 保留 true（BYD 仪表盘副屏场景，与主屏窗口策略无关）�?        -->
+            IcocaProjectionActivity 同步�?false（activity 级会覆盖 application 级）�?            ClusterHostActivity 保留 true（仪表盘副屏场景，与主屏窗口策略无关）�?        -->
 
         <!--
             Carries the instrument-cluster mirror on the cluster display. Never started from the
             launcher: it is launched explicitly onto the cluster display with setLaunchDisplayId,
             and only as a fallback when a Presentation cannot be composited there (the route
-            DiPlay's working DiLink 4.0 build uses). Translucent so the stock cluster read-outs
+            some firmwares need). Translucent so the stock cluster read-outs
             underneath stay visible.
         -->
         <activity

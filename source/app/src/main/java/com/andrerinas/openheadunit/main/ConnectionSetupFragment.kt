@@ -277,7 +277,7 @@ class ConnectionSetupFragment : Fragment() {
         dialog.show()
     }
 
-    /** 跳系统设置页：BYD 车机的前台抢占与三级回退都由 [SystemIntentLauncher] 统一处理。 */
+    /** 跳系统设置页：三级回退由 [SystemIntentLauncher] 统一处理。 */
     private fun openSystem(intent: Intent) = SystemIntentLauncher.open(requireContext(), intent)
 
     // 「从车机读取热点信息」入口已移除（2026-12-05）：车载热点名与密码一律由用户在

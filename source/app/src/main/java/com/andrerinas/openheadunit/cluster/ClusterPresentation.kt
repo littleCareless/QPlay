@@ -17,8 +17,8 @@ import com.andrerinas.openheadunit.utils.AppLog
  * Carries the mirror on the cluster display via a `Presentation`.
  *
  * This is the preferred route: no manifest entry, no task to keep alive, and lifetime tied to the
- * window itself. It works because BYD publishes the cluster area as a **public** presentation
- * display, so the window manager accepts an app window on it without any BYD permission.
+ * window itself. It works when the cluster area is a **public** presentation display, so the
+ * window manager accepts an app window on it without any OEM permission.
  *
  * The window is deliberately transparent. On firmwares where the projection layer also carries the
  * stock instrument panels (speed, gear, range), an opaque window would black them out; a transparent

@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.update
  * DiAuto drives every consumer from a single `StateFlow` (see `CommManager.connectionState`);
  * the ICCOA SDK instead pushes callbacks on worker threads. This class is the adapter between
  * the two: it implements [IccoaManager.Listener], folds the raw callbacks into one observable
- * [state], and exposes the navigation stream the BYD cluster / HUD outputs consume.
+ * [state], and exposes the navigation stream the cluster / HUD outputs consume.
  *
  * QPlay is ICCOA-only — there is no Android Auto path at runtime — so this bridge (not
  * `CommManager`) is the source of truth for both the home screen and the projection activity.
