@@ -18,6 +18,8 @@
 - 单元测试：`testGithubDebugUnitTest` 共 743 个，0 失败、0 错误、0 跳过。
 - 构建限制：`lintVitalAnalyze` 因 Kotlin embeddable 与 lint 工具链不兼容而跳过；
   app lint 独立结果尚未核实，不能视为 lint 已通过。
+- 2026-12-23 首次装车（Android 9、无旧 QPlay）提示“应用未安装”：CAMERA 权限隐含的
+  `android.hardware.camera` 必需特性疑似拒装原因，已与 faketouch 一并改非必需并重打，待复装确认。
 - 当前仍待宁按第 7 节装车清单完成实车验证；仪表、方控、360、音频与日夜参数以实车结果为准。
 
 ## 1. 工程结构（已核实，读源码）
@@ -162,8 +164,8 @@ cd source
 注：本机 lintVitalAnalyze（openhc:platform/contract/app）因 Kotlin embeddable 与 lint 工具链不兼容报 PrintingMessageCollector NoClassDefFound，构建时以 -x 跳过 lintVital 三任务；app lint 独立结果尚未核实。injectIccoaDex 需 java 在 PATH 中（追加 ICCOA SDK dex 并重签名）。
 
 ### 产物（2026-12-22 本机构建）
-- Release：com.qplay.app 0.9.3 (142)，minSdk16/target36，arm64-v8a+armeabi-v7a，13,519,333 B，SHA-256 df4282eef444dcd4b17cfe28f34904c1ef164e933e1710ad014126371e6f8f12，签名证书 SHA-256 3464200ac28fa4ed3482c38143f1012da2aab4180ae952aedb7b9bfbfacb3f65（与 0.9.2 相同，可覆盖升级；injectIccoaDex 重签名后 apksigner verify 通过，META-INF 未保护警告为注入方式固有）。
-- Debug 日志版：com.qplay.app.debug 0.9.3-debug (142)，22,440,208 B，SHA-256 a675b025ab1eadb075f770c235bd246d4f3db1ecc1f4fb96d51a3ffeb0df2475。
+- Release：com.qplay.app 0.9.3 (142)，minSdk16/target36，arm64-v8a+armeabi-v7a，13,519,333 B，SHA-256 8d2cb935e13fb448c761f021588d8c2f2c1f51a1a78c5e85c9c83c814af4fc1c，签名证书 SHA-256 3464200ac28fa4ed3482c38143f1012da2aab4180ae952aedb7b9bfbfacb3f65（与 0.9.2 相同，可覆盖升级；injectIccoaDex 重签名后 apksigner verify 通过，META-INF 未保护警告为注入方式固有）。
+- Debug 日志版：com.qplay.app.debug 0.9.3-debug (142)，22,440,208 B，SHA-256 02583a6c4ffb39f3774a9b75382813d22ae71b15e5302413005184bb86647259。
 - 单测：testGithubDebugUnitTest 共 743 个，0 失败、0 错误、0 跳过。
 
 ### 装车清单（停车操作，不再要求探针）

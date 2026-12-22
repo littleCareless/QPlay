@@ -58,6 +58,15 @@
     <uses-feature
         android:name="android.hardware.usb.host"
         android:required="false" />
+    <!-- CAMERA permission otherwise implies a required camera feature, which can make
+         head units without a declared camera reject installation. QPlay does not need
+         a physical camera for projection. -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.faketouch"
+        android:required="false" />
 
     <permission
         android:name="com.andrerinas.openheadunit.permission.NAVIGATION_UPDATE"
