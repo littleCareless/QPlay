@@ -24,10 +24,18 @@ class MfiSession(
 
 /** Runs the documented address probe and wraps the first responding MFi coprocessor. */
 object MfiRuntime {
-    fun scan(transport: I2cTransport): MfiAuthenticationClient {
+    /**
+     * [probeTimeoutMillis] defaults to the patient single-backend startup probe; AUTO
+     * detection passes a short per-bus timeout so enumerating many `/dev/i2c-*` nodes
+     * stays inside its total budget.
+     */
+    fun scan(
+        transport: I2cTransport,
+        probeTimeoutMillis: Long = MFI_STARTUP_PROBE_TIMEOUT_MILLIS,
+    ): MfiAuthenticationClient {
         val discovery = MfiDeviceScanner(
             transport = transport,
-            probeTimeoutMillis = MFI_STARTUP_PROBE_TIMEOUT_MILLIS,
+            probeTimeoutMillis = probeTimeoutMillis,
         ).scan()
         val chip = discovery.chip
             ?: throw MfiCoprocessorNotFoundException(

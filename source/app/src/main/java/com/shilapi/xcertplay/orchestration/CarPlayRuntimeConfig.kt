@@ -11,6 +11,14 @@ enum class CarPlayTransport {
 }
 
 enum class MfiTarget {
+    /**
+     * Hardware self-detection first, software identity as fallback (K5 adaptation):
+     * cached backend -> onboard `/dev/i2c-*` enumeration -> CH341 USB bridge -> local
+     * offline identity, all inside [CarPlayRuntimeConfig.mfiAutoBudgetMillis].
+     * [CarPlayRuntimeConfig.ch341Devices] / [CarPlayRuntimeConfig.linuxI2cPath] may be
+     * empty/null in this mode, meaning "discover automatically".
+     */
+    AUTO,
     LOCAL,
     USB_CH341,
     I2C,
@@ -42,10 +50,19 @@ enum class ManualHotspotSecurity {
  */
 class CarPlayRuntimeConfig(
     val iphoneDevices: List<UsbDeviceId> = emptyList(),
-    val mfiTarget: MfiTarget = MfiTarget.USB_CH341,
+    val mfiTarget: MfiTarget = MfiTarget.AUTO,
     val ch341Devices: List<UsbDeviceId> = emptyList(),
     val ch341MfiResetGpio: Int? = null,
+    /** Preferred onboard I2C node. Null in AUTO mode means enumerate `/dev/i2c-*`. */
     val linuxI2cPath: String? = null,
+    /**
+     * AUTO mode only: fall back to the local offline identity when no hardware coprocessor
+     * is found. False is the hardware-only debug mode — startup then fails instead of
+     * silently using the software identity, so a missing/broken chip cannot be masked.
+     */
+    val mfiAllowLocalFallback: Boolean = true,
+    /** AUTO mode only: total budget for the whole detection chain before fallback/failure. */
+    val mfiAutoBudgetMillis: Long = 4_500L,
     val remoteMfiServer: String? = null,
     val remoteMfiToken: String? = null,
     val hostMac: ByteArray = DEFAULT_HOST_MAC,
@@ -75,11 +92,16 @@ class CarPlayRuntimeConfig(
         }
         require(label.isNotBlank()) { "label must not be blank" }
         require(hostName.isNotBlank()) { "hostName must not be blank" }
+        // AUTO deliberately allows empty ch341Devices / null linuxI2cPath: empty means
+        // "discover automatically" (enumerate /dev/i2c-*, skip CH341 when unconfigured).
         require(mfiTarget != MfiTarget.USB_CH341 || ch341Devices.isNotEmpty()) {
             "CH341 devices must be configured for the USB/CH341 MFi target"
         }
         require(mfiTarget != MfiTarget.I2C || !linuxI2cPath.isNullOrBlank()) {
             "A Linux I2C path must be configured for the I2C MFi target"
+        }
+        require(mfiAutoBudgetMillis in 1_000L..15_000L) {
+            "mfiAutoBudgetMillis must be in 1000..15000"
         }
         require(mfiTarget != MfiTarget.REMOTE || !remoteMfiServer.isNullOrBlank()) {
             "A server address must be configured for the remote MFi target"

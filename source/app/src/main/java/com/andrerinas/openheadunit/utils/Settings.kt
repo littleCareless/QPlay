@@ -64,6 +64,24 @@ class Settings(private val context: Context) {
             prefs.edit().putString("projection_mode", value).apply()
         }
 
+    /**
+     * CarPlay MFi 认证源模式（K5 适配）：
+     * - `auto`（默认）：硬件自检测优先（缓存 → 板载 /dev/i2c-* → CH341），软件身份兜底；
+     * - `hardware-only`：只用真芯片，探不到就报错——调试时确认真芯片是否真被用上，
+     *   不被软件兜底悄悄掩盖；
+     * - `local`：只用软件身份（原行为）。
+     * 非法值一律按 auto 处理，避免坏 prefs 把 CarPlay 卡死。
+     */
+    var mfiMode: String
+        get() = prefs.getString("mfi_mode", MFI_MODE_AUTO)
+            ?.lowercase()
+            ?.takeIf { it in MFI_MODES }
+            ?: MFI_MODE_AUTO
+        set(value) {
+            val normalized = value.lowercase().takeIf { it in MFI_MODES } ?: MFI_MODE_AUTO
+            prefs.edit().putString("mfi_mode", normalized).apply()
+        }
+
     var networkAddresses: Set<String>
         get() = prefs.getStringSet("network-addresses", HashSet<String>())!!
         set(addrs) {
@@ -1270,6 +1288,14 @@ class Settings(private val context: Context) {
         const val KEY_MEDIA_VOLUME_OFFSET = "media-volume-offset"
         const val KEY_ASSISTANT_VOLUME_OFFSET = "assistant-volume-offset"
         const val KEY_NAVIGATION_VOLUME_OFFSET = "navigation-volume-offset"
+
+        /** [mfiMode] 取值：硬件自检测优先、软件兜底（默认）。 */
+        const val MFI_MODE_AUTO = "auto"
+        /** [mfiMode] 取值：只用真芯片，探不到报错（调试用）。 */
+        const val MFI_MODE_HARDWARE_ONLY = "hardware-only"
+        /** [mfiMode] 取值：只用软件身份。 */
+        const val MFI_MODE_LOCAL = "local"
+        val MFI_MODES = setOf(MFI_MODE_AUTO, MFI_MODE_HARDWARE_ONLY, MFI_MODE_LOCAL)
 
         const val AUTO_CONNECT_LAST_SESSION = "last-session"
         const val AUTO_CONNECT_SELF_MODE = "self-mode"

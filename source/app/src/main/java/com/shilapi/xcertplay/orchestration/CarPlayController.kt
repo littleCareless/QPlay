@@ -478,6 +478,8 @@ class CarPlayController(
         HumaxNavigationOutputs.endNow()
         closeReceivers()
         availabilityPollGeneration.incrementAndGet()
+        mfiGeneration.incrementAndGet()
+        autoCh341PermissionLatch?.countDown()
         wirelessGeneration.incrementAndGet()
         permissionPollGeneration += 1
         touchExecutor.shutdownNow()
@@ -1039,6 +1041,19 @@ class CarPlayController(
     }
 
     private fun onCh341Permission(result: Ch341UsbHost.PermissionResult) {
+        if (config.mfiTarget == MfiTarget.AUTO) {
+            // AUTO owns the CH341 sequence on the executor thread; the broadcast only
+            // wakes its bounded permission wait. A grant arriving after AUTO timed out
+            // and fell back must not reopen CH341 over the fallback session.
+            val latch = autoCh341PermissionLatch
+            if (latch == null) {
+                debugLog("mfi auto CH341 permission result ignored (no AUTO wait in progress): $result")
+                return
+            }
+            autoCh341PermissionDenied = result is Ch341UsbHost.PermissionResult.Denied
+            latch.countDown()
+            return
+        }
         if (closed || phase != Phase.MFI) return
         when (result) {
             is Ch341UsbHost.PermissionResult.Granted -> {
@@ -1216,7 +1231,8 @@ class CarPlayController(
             when (config.mfiTarget) {
                 MfiTarget.USB_CH341 -> ch341Host?.let(::checkCh341Mfi)
                 MfiTarget.I2C -> openLinuxMfi()
-                MfiTarget.REMOTE, MfiTarget.LOCAL -> Unit
+                // AUTO never waits unboundedly: it falls back or fails inside its budget.
+                MfiTarget.AUTO, MfiTarget.REMOTE, MfiTarget.LOCAL -> Unit
             }
         }
     }
@@ -2623,6 +2639,20 @@ class CarPlayController(
         private const val LOCATION_CONTROL_LOOP_TIMEOUT_MILLIS = 24 * 60 * 60 * 1_000L
         private const val PERMISSION_POLL_INTERVAL_MILLIS = 500L
         private const val PERMISSION_POLL_TIMEOUT_MILLIS = 120_000L
+
+        // MFi AUTO detection budget split (total default 4.5s, see CarPlayRuntimeConfig):
+        // cached backend first, then onboard I2C enumeration, then CH341, then fallback.
+        private const val MFI_CACHE_PREFS = "carplay_runtime"
+        private const val MFI_CACHE_KEY = "mfi_backend_cache"
+        private const val MFI_AUTO_CACHED_PROBE_MILLIS = 800L
+        private const val MFI_AUTO_CACHED_CH341_MILLIS = 1_500L
+        private const val MFI_AUTO_I2C_PHASE_MILLIS = 2_400L
+        private const val MFI_AUTO_I2C_MIN_NODE_MILLIS = 120L
+        private const val MFI_AUTO_I2C_MAX_NODE_MILLIS = 600L
+        private const val MFI_AUTO_I2C_MAX_NODES = 16
+        private const val MFI_AUTO_CH341_PROBE_MAX_MILLIS = 1_500L
+        /** Time kept back from the I2C phase for the CH341 attempt + local fallback. */
+        private const val MFI_AUTO_RESERVE_MILLIS = 1_200L
         private const val DEVICE_AVAILABILITY_POLL_INTERVAL_MILLIS = 2_000L
         private const val WIRELESS_HANDOFF_TIMEOUT_MILLIS = 45_000L
         private const val RFCOMM_CONNECT_TIMEOUT_MILLIS = 15_000L

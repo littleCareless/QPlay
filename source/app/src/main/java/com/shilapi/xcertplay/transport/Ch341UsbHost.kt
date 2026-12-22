@@ -85,6 +85,15 @@ class Ch341UsbHost(
         return Closeable { appContext.unregisterReceiver(receiver) }
     }
 
+    /**
+     * Blocking variant of [openAsync] for callers already on a worker thread that must
+     * serialize the open inside a larger sequence (MFi AUTO detection runs on the
+     * controller's single-thread executor, so posting back to it would deadlock).
+     * Never call on the main thread.
+     */
+    @Throws(I2cTransportException::class)
+    fun openBlocking(device: UsbDevice): Ch341UsbSession = open(device)
+
     /** Opens and claims bulk endpoints on [executor], never on the caller thread. */
     fun openAsync(device: UsbDevice, executor: Executor, callback: (OpenResult) -> Unit) {
         executor.execute {

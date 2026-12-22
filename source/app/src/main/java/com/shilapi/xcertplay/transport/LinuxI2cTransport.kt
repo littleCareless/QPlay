@@ -57,6 +57,38 @@ class LinuxI2cTransport private constructor(
         private const val MAX_MESSAGE_LENGTH = 0xffff
         private val I2C_DEVICE_PATH = Regex("/dev/i2c-[0-9]+")
 
+        @Volatile private var nativeLoadError: String? = null
+        @Volatile private var nativeLoadChecked = false
+
+        /**
+         * Whether libxcertplay_i2c.so can be loaded at all. AUTO detection checks this
+         * once before enumerating `/dev/i2c-*` so a missing native library skips the
+         * whole onboard-I2C phase instead of failing node by node. The load result is
+         * cached for the process lifetime.
+         */
+        fun isNativeBridgeAvailable(): Boolean {
+            if (!nativeLoadChecked) {
+                synchronized(this) {
+                    if (!nativeLoadChecked) {
+                        nativeLoadError = try {
+                            System.loadLibrary("xcertplay_i2c")
+                            null
+                        } catch (error: Throwable) {
+                            error.message ?: error.javaClass.simpleName
+                        }
+                        nativeLoadChecked = true
+                    }
+                }
+            }
+            return nativeLoadError == null
+        }
+
+        /** Why the native bridge failed to load, or null when it is available. */
+        fun nativeBridgeLoadError(): String? {
+            isNativeBridgeAvailable()
+            return nativeLoadError
+        }
+
         /** Opens a Linux I2C device node. */
         @Throws(I2cTransportException::class)
         fun open(devicePath: String): LinuxI2cTransport = open(devicePath, NativeLinuxI2cBridge)
@@ -111,7 +143,12 @@ internal interface LinuxI2cBridge {
     fun close(handle: Int)
 }
 
-internal class LinuxI2cNativeException(
+/**
+ * Thrown by the native bridge with the raw errno. Public (not internal/private) so the
+ * JNI layer can find it by name: `com.shilapi.xcertplay.transport.LinuxI2cNativeException`
+ * with constructor `(ILjava/lang/String;)V`. Keep the name in proguard-project.txt.
+ */
+class LinuxI2cNativeException(
     val errnoCode: Int,
     message: String,
 ) : IOException(message)
@@ -133,7 +170,13 @@ private object NativeLinuxI2cBridge : LinuxI2cBridge {
     override fun close(handle: Int) = LinuxI2cNative.close(handle)
 }
 
-private object LinuxI2cNative {
+/**
+ * JNI entry points implemented in `app/src/main/cpp/xcertplay_i2c.cpp`
+ * (libxcertplay_i2c.so). Public so the class name is stable for JNI symbol lookup;
+ * keep the name in proguard-project.txt or release builds break with
+ * UnsatisfiedLinkError.
+ */
+object LinuxI2cNative {
     external fun open(devicePath: String): Int
     external fun transaction(
         handle: Int,

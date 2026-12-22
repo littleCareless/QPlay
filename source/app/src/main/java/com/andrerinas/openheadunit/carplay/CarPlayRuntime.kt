@@ -20,7 +20,6 @@ import com.shilapi.xcertplay.airplay.AirPlayTcpAccepted
 import com.shilapi.xcertplay.airplay.PairingStore
 import com.shilapi.xcertplay.media.AudioCodecAvailability
 import com.shilapi.xcertplay.media.AndroidMediaSink
-import com.shilapi.xcertplay.mfi.MfiAuthenticator
 import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
@@ -29,6 +28,7 @@ import com.shilapi.xcertplay.orchestration.MfiTarget
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import com.shilapi.xcertplay.transport.Iap2WirelessIdentification
+import com.shilapi.xcertplay.transport.UsbDeviceId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -185,17 +185,13 @@ object CarPlayRuntime {
             everRendered = false
         }
 
-        // 1) MFi：证书加载失败就别往下走了 —— 后面每一次握手都会被 iPhone 拒，
-        //    症状是「连上了但一直黑屏」，极难反查，不如在这里明确失败。
+        // 1) MFi 软件身份落盘（assets → noBackupFilesDir/offline-mfi）。
+        //    K5 适配后它只是 AUTO 链的兜底：装载失败不再终止启动——硬件芯片
+        //    （板载 I2C / CH341）可用时照常连；真走到兜底且身份坏了，
+        //    CarPlayController 会在那一步明确失败。
         val mfi = CarPlayMfi.prepare(app)
         if (!mfi.ready) {
-            Log.e(TAG, "MFi 未就绪：${mfi.detail}")
-            _state.value = State(failed = true, status = "MFi 未就绪：${mfi.detail}")
-            return false
-        }
-        val authenticator: MfiAuthenticator = CarPlayMfi.authenticatorOrNull() ?: run {
-            _state.value = State(failed = true, status = "MFi 认证器为空")
-            return false
+            Log.w(TAG, "MFi 软件身份未就绪（${mfi.detail}）；继续尝试硬件认证源")
         }
 
         stop()
@@ -322,8 +318,29 @@ object CarPlayRuntime {
             }
         )
 
+        // MFi 认证源（K5 适配）：默认 auto = 硬件自检测优先（缓存 → 板载 /dev/i2c-*
+        // 枚举 → CH341），软件身份兜底；hardware-only 探不到真芯片直接报错（调试用，
+        // 防止软件兜底掩盖芯片故障）；local 只用软件身份（原行为）。
+        val mfiMode = qplay.mfiMode
+        val mfiTarget = if (mfiMode == com.andrerinas.openheadunit.utils.Settings.MFI_MODE_LOCAL) {
+            MfiTarget.LOCAL
+        } else {
+            MfiTarget.AUTO
+        }
+        Log.i(TAG, "CarPlay MFi 模式：$mfiMode（target=$mfiTarget，软件身份 ready=${mfi.ready}）")
+
         val config = CarPlayRuntimeConfig(
-            mfiTarget = MfiTarget.LOCAL,
+            mfiTarget = mfiTarget,
+            mfiAllowLocalFallback =
+                mfiMode != com.andrerinas.openheadunit.utils.Settings.MFI_MODE_HARDWARE_ONLY,
+            // CH341 候选身份：沁恒 CH341A 常见 VID/PID。AUTO 下无此设备直接跳过、
+            // 不弹权限，所以误配无害；K5 实机若枚举到别的 ID 以实机为准增补。
+            ch341Devices = listOf(
+                UsbDeviceId(0x1a86, 0x5512),
+                UsbDeviceId(0x1a86, 0x5523),
+            ),
+            // linuxI2cPath 不写死：AUTO 枚举 /dev/i2c-* 逐条短超时探测
+            // （K5 上 MFi 芯片挂哪条总线未知），成功后缓存节点下次直达。
             transport = CarPlayTransport.WIRELESS,
             // Wi-Fi Direct 建组：普通 App 就能拿到 AP 能力，不需要系统签名或 root。
             // iPhone 会以 STA 身份加入这个组，之后 mDNS 发现 + RTSP 建流。
@@ -566,7 +583,7 @@ object CarPlayRuntime {
             CarPlayStatus.DiscoveringMfi -> "正在查找 MFi 认证源…"
             CarPlayStatus.WaitingForMfi -> "等待 MFi 认证…"
             CarPlayStatus.RequestingMfiPermission -> "请求 MFi 权限…"
-            CarPlayStatus.MfiReady -> "MFi 认证就绪（软件模拟）"
+            CarPlayStatus.MfiReady -> "MFi 认证就绪"
             CarPlayStatus.StartingHotspot -> "正在创建车机热点…"
             is CarPlayStatus.HotspotReady -> "热点已就绪：${status.ssid}"
             CarPlayStatus.WaitingForPairedIphone -> "等待已配对的 iPhone…"

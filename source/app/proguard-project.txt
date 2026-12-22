@@ -53,6 +53,12 @@
 # --- JNI ---
 # (AA-era JNI keeps removed with the Android Auto stack: AapSslNative was an empty file,
 #  and the bundled FFmpeg HEVC decoder (cpp/ffmpeg) went with it.)
+# K5 adaptation: libxcertplay_i2c.so binds by class/method name
+# (Java_com_shilapi_xcertplay_transport_LinuxI2cNative_*) and throws
+# LinuxI2cNativeException by name from native code. R8 renaming either class
+# breaks the onboard-I2C MFi path with UnsatisfiedLinkError in release builds.
+-keep class com.shilapi.xcertplay.transport.LinuxI2cNative { *; }
+-keep class com.shilapi.xcertplay.transport.LinuxI2cNativeException { *; }
 
 # --- Glide Rules ---
 -keep public class * implements com.bumptech.glide.module.GlideModule

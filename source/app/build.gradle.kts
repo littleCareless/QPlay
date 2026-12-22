@@ -117,6 +117,16 @@ android {
         aidl = true // needed for shizuku
     }
 
+    // K5 adaptation: libxcertplay_i2c.so (Linux i2c-dev bridge for the onboard MFi
+    // coprocessor). The Kotlin transport shipped without a native layer; building it
+    // requires the Android NDK + CMake in the SDK. Without them the build fails here
+    // with AGP's "NDK not configured" error instead of silently shipping a dead I2C path.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+
     val copyRootAssets = tasks.register<Copy>("copyRootAssets") {
         // CHANGELOG.md is the English default; the About screen picks a locale-specific
         // CHANGELOG-<lang>[-<COUNTRY>].md when one exists. CHANGELOG-UPSTREAM.md holds the
@@ -196,6 +206,15 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         multiDexEnabled = true
         vectorDrawables.useSupportLibrary = true
+
+        // Match the ABIs already shipped under jniLibs/ (K5 head unit is arm64;
+        // armeabi-v7a kept for older units). No x86: nothing else in the APK has it.
+        externalNativeBuild {
+            cmake {
+                cppFlags += "-std=c++17"
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
+        }
 
         // Store available locales in BuildConfig for runtime access
         // This is scanned at build time from values-XX directories
