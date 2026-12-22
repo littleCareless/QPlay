@@ -1,21 +1,22 @@
-# QPlay → K5 凯酷（HUMAX CHN.SOP）适配准备
+# QPlay → K5 凯酷（HUMAX CHN.SOP）适配
 
-日期：2026-12-22。路线：开源 AGPL-3.0，fork 自用适配，不分发 APK、不商用。
+日期：2026-12-22。路线：开源 AGPL-3.0，fork 自用适配，不商用。
 上游：https://github.com/deku772/QPlay （v0.9.2，versionCode 141）
+适配仓库：https://github.com/littleCareless/QPlay ，分支 `k5-adaptation`。
 
-## 0. Fork 状态（2026-12-22 已完成 fork，待宁确认后建分支）
+## 0. 当前状态（2026-12-22）
 
-- 宁已在 GitHub 网页 fork：https://github.com/littleCareless/QPlay （Public，AGPL-3.0，
-  GitHub 标记 Fork，默认分支 `master`，最新提交 `6e6a19baddf4891d52053a22794cf7f3974652b5`，
-  作者 deku772，与上游一致；仓库创建于 2026-12-22）。
-- 已克隆到 `~/workspace/qplay-k5/fork/`（与 `upstream/` 并存，origin 指向 littleCareless/QPlay）。
-- **适配分支 `k5-adaptation` 尚未创建**：克隆内容触发执行风险检查，按安全规则暂停在该仓库内
-  运行 git/构建/运行代码，需宁明确确认「继续处理 fork 仓库内容」后再建分支与放适配文档副本。
-- 本机 gh 仍未登录：本地分支建好后也无法推送；宁 `gh auth login` 登录 littleCareless 后可推送，
-  不索要密码。
-- 探测 APK 源码：`~/workspace/qplay-k5/probe/MfiProbeActivity.java`（未构建，等宁确认）。
-- 下一步（宁）：车上拍 SW 版本串 + Android 版本；确认试装原版 v0.9.2；确认构建探测 APK；
-  确认继续处理 fork 内容后建 `k5-adaptation` 分支。
+- 目标车辆：中国市场悦达起亚 K5 凯酷 380T GT-Line 焕新版 2021 款（G4NN，HUMAX 车机）。
+- 适配已完整实现并构建出 debug/release APK；宁已确认车机可安装第三方 APK，
+  `aufn-carplay` 与 `kiaplay` 均已实车装机测试，因此不再要求探针先行。
+- 已实现：HUMAX 仪表 TBT 输出、方向盘按键、360/SVM 倒挡让出与恢复、音频焦点与
+  usage 路由、日夜联动、MFi AUTO 硬件自检测与 I2C JNI。
+- 已剥离非 K5 车辆专用通道与资源，包括 BYD 仪表/HUD/SOME-IP、奇瑞 CAN 桥等；
+  保留 AGPL 声明、上游归属、四协议引擎及手机生态必需标识。
+- 单元测试：`testGithubDebugUnitTest` 共 743 个，0 失败、0 错误、0 跳过。
+- 构建限制：`lintVitalAnalyze` 因 Kotlin embeddable 与 lint 工具链不兼容而跳过；
+  app lint 独立结果尚未核实，不能视为 lint 已通过。
+- 当前仍待宁按第 7 节装车清单完成实车验证；仪表、方控、360、音频与日夜参数以实车结果为准。
 
 ## 1. 工程结构（已核实，读源码）
 
@@ -81,7 +82,10 @@
   自编译换自有 key 同理，第一步验证。
 - 其他：分辨率/ DPI、音频焦点（原厂收音机/UVO 提示音共存）、开机自启、蓝牙列表只能一台 iPhone 的限制。
 
-## 4. 探原车 MFi 调用方案（只读，宁在车上执行）
+## 4. 历史记录：探原车 MFi 调用方案（已被完整实现取代）
+
+> 本节保留适配前的调研思路。宁已确认车机可装 APK 且参考实现已实车测试，
+> 当前版本直接采用 MFi AUTO 自检测，不再要求先装探针。
 
 公开资料：无 HUMAX CHN.SOP 专用 MFi 暴露方式记载（已搜中英文）。通用事实：
 MFi 协处理器（如 MFI337S3959）走 I2C、地址 0x10/0x11，xcertplay/QPlay 已实现寄存器协议；
@@ -108,7 +112,7 @@ MFi 协处理器（如 MFI337S3959）走 I2C、地址 0x10/0x11，xcertplay/QPla
   挂倒挡看倒车信号广播；按方控看 KeyEvent/广播。只读抓日志，不改系统。
 - 预期：拿到 HUMAX 仪表/倒挡/方控三条通道的真实接口，适配点①②③从猜测变清单。
 
-## 5. 试装清单（QPlay v0.9.2 原版先行，停车操作）
+## 5. 历史记录：原版试装清单（已被第 7 节装车清单取代）
 
 顺序：签名→有线→无线→360→仪表→方控→回退。每步不过先停，不要跳步。
 
@@ -129,12 +133,12 @@ MFi 协处理器（如 MFI337S3959）走 I2C、地址 0x10/0x11，xcertplay/QPla
    预期：全部正常。排障：蓝牙被占、音频焦点残留→重启车机恢复并记录。
 8. **回退**：卸载 QPlay，确认原厂功能如初。不 root 不刷机，卸载即净。
 
-## 6. 下一步（需宁）
+## 6. 下一步
 
-1. GitHub：登录 gh 或网页 fork，给我仓库地址（第 0 节）。
-2. 车上：拍 SW 版本全串+Android 版本；确认试装原版 v0.9.2（第 5 节）；
-   确认是否装探测 APK（第 4 节二级，源码已备、等确认再构建）。
-3. 构建上游代码前确认（执行风险检查要求）。
+1. 按第 7 节装车清单停车验证，先 debug 看日志，再换 release 日常使用。
+2. 记录 MFi AUTO 后端选择、仪表 TBT、方控键值、360 让出恢复、音频与日夜结果。
+3. 若仪表无显示，优先核对 VHAL 写入日志与 `NAVI_STATUS_GUIDING` 常量 A/B；
+   若方控 166/167 语义与实车不一致，以实车键值为准修正映射。
 
 ## 7. 完整实现与构建结果（2026-12-22，宁确认不用探针、aufn/kiaplay实车测过）
 
@@ -153,12 +157,12 @@ export PATH=$JAVA_HOME/bin:$PATH
 cd source
 ./gradlew :app:testGithubDebugUnitTest :app:assembleGithubDebug :app:assembleGithubRelease
 ```
-注：本机 lintVitalAnalyze（openhc:platform/contract/app）因 Kotlin embeddable 与 lint 工具链不兼容报 PrintingMessageCollector NoClassDefFound，构建时以 -x 跳过 lintVital 三任务；app lint 单独跑结果见交付报告。injectIccoaDex 需 java 在 PATH 中（追加 ICCOA SDK dex 并重签名）。
+注：本机 lintVitalAnalyze（openhc:platform/contract/app）因 Kotlin embeddable 与 lint 工具链不兼容报 PrintingMessageCollector NoClassDefFound，构建时以 -x 跳过 lintVital 三任务；app lint 独立结果尚未核实。injectIccoaDex 需 java 在 PATH 中（追加 ICCOA SDK dex 并重签名）。
 
 ### 产物（2026-12-22 本机构建）
 - Release：com.qplay.app 0.9.2 (141)，minSdk16/target36，arm64-v8a+armeabi-v7a，13,523,429 B，SHA-256 5797b9fe9770b0b4dda506415dc12a77fc204c39b45a342eaa69a73749607452，签名证书 SHA-256 3464200ac28fa4ed3482c38143f1012da2aab4180ae952aedb7b9bfbfacb3f65（仓内 keystore 签名，injectIccoaDex 重签名后 apksigner verify 通过，META-INF 未保护警告为注入方式固有）。
 - Debug 日志版：com.qplay.app.debug 0.9.2-debug (141)，22,444,304 B，SHA-256 5ceb04856a3a00887661f57a85ac962b90af3065ac2bfe7664a449e9414acaeb。
-- 单测：testGithubDebugUnitTest 全过（见交付报告计数）。
+- 单测：testGithubDebugUnitTest 共 743 个，0 失败、0 错误、0 跳过。
 
 ### 装车清单（停车操作，不再要求探针）
 1. 备份回退：记录原厂 SW 版本；确认可卸载第三方 APK；先装 debug 版看日志，稳定后换 release（包名不同可共存，勿同时开 CarPlay）。
