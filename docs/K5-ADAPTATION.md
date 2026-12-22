@@ -1,7 +1,7 @@
 # QPlay → K5 凯酷（HUMAX CHN.SOP）适配
 
 日期：2026-12-22。路线：开源 AGPL-3.0，fork 自用适配，不商用。
-上游：https://github.com/deku772/QPlay （v0.9.2，versionCode 141）
+上游：https://github.com/deku772/QPlay （v0.9.3，versionCode 142，上游提交 e53e974）
 适配仓库：https://github.com/littleCareless/QPlay ，分支 `k5-adaptation`。
 
 ## 0. 当前状态（2026-12-22）
@@ -13,6 +13,8 @@
   usage 路由、日夜联动、MFi AUTO 硬件自检测与 I2C JNI。
 - 已剥离非 K5 车辆专用通道与资源，包括 BYD 仪表/HUD/SOME-IP、奇瑞 CAN 桥等；
   保留 AGPL 声明、上游归属、四协议引擎及手机生态必需标识。
+- 2026-12-22 已合并上游 0.9.3（e53e974）：CarLife 投屏全屏/边距、Android 4.x
+  老车机 profile 与 BLE 版本保护、libusbio DT_HASH 修复；合并无冲突，K5 适配与品牌剥离保留。
 - 单元测试：`testGithubDebugUnitTest` 共 743 个，0 失败、0 错误、0 跳过。
 - 构建限制：`lintVitalAnalyze` 因 Kotlin embeddable 与 lint 工具链不兼容而跳过；
   app lint 独立结果尚未核实，不能视为 lint 已通过。
@@ -160,8 +162,8 @@ cd source
 注：本机 lintVitalAnalyze（openhc:platform/contract/app）因 Kotlin embeddable 与 lint 工具链不兼容报 PrintingMessageCollector NoClassDefFound，构建时以 -x 跳过 lintVital 三任务；app lint 独立结果尚未核实。injectIccoaDex 需 java 在 PATH 中（追加 ICCOA SDK dex 并重签名）。
 
 ### 产物（2026-12-22 本机构建）
-- Release：com.qplay.app 0.9.2 (141)，minSdk16/target36，arm64-v8a+armeabi-v7a，13,523,429 B，SHA-256 5797b9fe9770b0b4dda506415dc12a77fc204c39b45a342eaa69a73749607452，签名证书 SHA-256 3464200ac28fa4ed3482c38143f1012da2aab4180ae952aedb7b9bfbfacb3f65（仓内 keystore 签名，injectIccoaDex 重签名后 apksigner verify 通过，META-INF 未保护警告为注入方式固有）。
-- Debug 日志版：com.qplay.app.debug 0.9.2-debug (141)，22,444,304 B，SHA-256 5ceb04856a3a00887661f57a85ac962b90af3065ac2bfe7664a449e9414acaeb。
+- Release：com.qplay.app 0.9.3 (142)，minSdk16/target36，arm64-v8a+armeabi-v7a，13,519,333 B，SHA-256 df4282eef444dcd4b17cfe28f34904c1ef164e933e1710ad014126371e6f8f12，签名证书 SHA-256 3464200ac28fa4ed3482c38143f1012da2aab4180ae952aedb7b9bfbfacb3f65（与 0.9.2 相同，可覆盖升级；injectIccoaDex 重签名后 apksigner verify 通过，META-INF 未保护警告为注入方式固有）。
+- Debug 日志版：com.qplay.app.debug 0.9.3-debug (142)，22,440,208 B，SHA-256 a675b025ab1eadb075f770c235bd246d4f3db1ecc1f4fb96d51a3ffeb0df2475。
 - 单测：testGithubDebugUnitTest 共 743 个，0 失败、0 错误、0 跳过。
 
 ### 装车清单（停车操作，不再要求探针）

@@ -8,7 +8,7 @@ QPlay 是一个运行在 **Android 车机端**的开源投屏接收器：把 Car
 
 - 许可证：AGPL-3.0
 - 车机要求：Android 6.0+ 完整可用；Android 5.x 可安装、BLE 发现可用（经 `__register_atfork` shim），但 ICCOA 握手受 SDK native 层限制（实测 Midrive M04 init 静默失败）；双 ABI（arm64-v8a / armeabi-v7a）
-- 当前版本：**0.9.2**（versionCode 141）
+- 当前版本：**0.9.3**（versionCode 142）
 
 > **K5 凯酷适配分支**：`k5-adaptation` 面向中国市场悦达起亚 K5 凯酷（HUMAX 车机），
 > 已实现仪表 TBT、方向盘按键、360/SVM 让出恢复、音频焦点、日夜联动与 MFi AUTO
